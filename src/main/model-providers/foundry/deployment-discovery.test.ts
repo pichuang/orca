@@ -2,9 +2,38 @@ import { expect, it } from 'vitest'
 import { validateArmNextLink } from './foundry-arm-rest'
 import { FoundryDiscoveryError } from './foundry-discovery-error'
 import { getFoundryArmToken } from './foundry-discovery-azure-cli'
+import { parseFoundryAccount } from './deployment-discovery'
 
 const expectedPath = '/subscriptions/subscription-id/providers/Microsoft.CognitiveServices/accounts'
 const apiVersion = '2025-06-01'
+
+it('discovers the Foundry endpoint when the primary account endpoint is unsupported', () => {
+  const account = {
+    id: '/subscriptions/example/resourceGroups/group/providers/Microsoft.CognitiveServices/accounts/account',
+    name: 'account',
+    properties: {
+      endpoint: 'https://account.cognitiveservices.azure.com/',
+      endpoints: { 'AI Foundry API': 'https://account.services.ai.azure.com/' },
+      disableLocalAuth: true
+    }
+  }
+  expect(parseFoundryAccount(account, 'example')).toMatchObject({
+    endpoint: 'https://account.services.ai.azure.com',
+    disableLocalAuth: true
+  })
+  expect(
+    parseFoundryAccount(
+      {
+        ...account,
+        properties: {
+          ...account.properties,
+          endpoints: { 'AI Foundry API': 'https://attacker.example/' }
+        }
+      },
+      'example'
+    )
+  ).toBeNull()
+})
 
 it('allows ARM continuation only on the same host, path, and API version', () => {
   const link = validateArmNextLink(

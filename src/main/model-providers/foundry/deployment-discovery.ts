@@ -24,6 +24,7 @@ const accountSchema = lazyZodSchema(() =>
     name: z.string().min(1).max(256),
     properties: z.object({
       endpoint: z.string().url(),
+      endpoints: z.record(z.string(), z.string()).optional(),
       disableLocalAuth: z.boolean().optional()
     })
   })
@@ -91,12 +92,16 @@ function supportedEndpoint(value: string): string | null {
   }
 }
 
-function parseAccount(value: unknown, subscriptionId: string) {
+export function parseFoundryAccount(value: unknown, subscriptionId: string) {
   const result = accountSchema.safeParse(value)
   if (!result.success) {
     throw new FoundryDiscoveryError('response')
   }
-  const endpoint = supportedEndpoint(result.data.properties.endpoint)
+  const endpoint =
+    supportedEndpoint(result.data.properties.endpoint) ??
+    (result.data.properties.endpoints?.['AI Foundry API']
+      ? supportedEndpoint(result.data.properties.endpoints['AI Foundry API'])
+      : null)
   if (!endpoint) {
     return null
   }
@@ -110,7 +115,7 @@ function parseAccount(value: unknown, subscriptionId: string) {
 
 function parseDeployment(
   value: unknown,
-  account: NonNullable<ReturnType<typeof parseAccount>>
+  account: NonNullable<ReturnType<typeof parseFoundryAccount>>
 ): FoundryDiscoveredDeployment {
   const result = deploymentSchema.safeParse(value)
   if (!result.success) {
@@ -179,7 +184,7 @@ export async function discoverFoundryDeployments(
     ACCOUNT_LIMIT,
     token,
     signal,
-    (value) => parseAccount(value, subscriptionId.data)
+    (value) => parseFoundryAccount(value, subscriptionId.data)
   )
   const deployments: FoundryDiscoveredDeployment[] = []
   let truncated = accounts.truncated
