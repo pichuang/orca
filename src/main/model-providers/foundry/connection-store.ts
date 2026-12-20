@@ -240,7 +240,7 @@ export class FoundryStore {
     return { connection: next, apiKey: key, revision: value.revision }
   }
 
-  async prepareTest(input: unknown, signal: AbortSignal) {
+  async prepareTest(input: unknown, signal = new AbortController().signal) {
     const draft = await this.prepare(input, signal)
     const target: FoundryTarget = {
       ...draft.connection,
