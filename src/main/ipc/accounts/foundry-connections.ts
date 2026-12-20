@@ -127,8 +127,13 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
       }
     }
   }
-  ipc.handle('foundry:subscriptions', (event) =>
-    discover(event, async (signal) => listFoundrySubscriptions(signal))
+  ipc.handle('foundry:subscriptions', (event, refresh: unknown) =>
+    discover(event, async (signal) => {
+      if (refresh !== undefined && typeof refresh !== 'boolean') {
+        return { error: 'response' }
+      }
+      return listFoundrySubscriptions(signal, refresh === true)
+    })
   )
   ipc.handle('foundry:discover-deployments', (event, raw: unknown) =>
     discover(event, async (signal) => {

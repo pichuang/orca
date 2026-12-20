@@ -10,7 +10,7 @@ export const foundryApi: FoundryApi = {
   test: (input, id) => ipcRenderer.invoke('foundry:test', input, id),
   cancel: (id) => ipcRenderer.invoke('foundry:cancel', id),
   discovery: {
-    listSubscriptions: () => ipcRenderer.invoke('foundry:subscriptions'),
+    listSubscriptions: (refresh) => ipcRenderer.invoke('foundry:subscriptions', refresh),
     discoverDeployments: (subscriptionId) =>
       ipcRenderer.invoke('foundry:discover-deployments', subscriptionId),
     cancel: () => ipcRenderer.invoke('foundry:cancel-discovery')

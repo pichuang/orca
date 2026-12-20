@@ -40,7 +40,7 @@ export type FoundryDiscoveryFailure =
   | 'cancelled'
 
 export type FoundryDeploymentDiscoveryApi = {
-  listSubscriptions(): Promise<FoundrySubscriptionsResult>
+  listSubscriptions(refresh?: boolean): Promise<FoundrySubscriptionsResult>
   discoverDeployments(subscriptionId: string): Promise<FoundryDeploymentsResult>
   cancel(): Promise<void>
 }

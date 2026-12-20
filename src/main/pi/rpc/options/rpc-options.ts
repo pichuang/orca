@@ -36,26 +36,27 @@ const commandsSchema = lazyZodSchema(() =>
 
 export async function readPiRpcSessionOptions(
   rpc: PiRpcRequester,
-  beforeStateRead?: () => void
+  beforeStateRead?: () => void,
+  foundryId?: string
 ): Promise<AgentSessionOptionsResult> {
   const models = await readPiRpcModelOptions(rpc)
+  const listed = filterPiFoundryModels(models, foundryId)
   beforeStateRead?.()
   const state = stateSchema.parse(await rpc.request('get_state'))
-  const foundry =
-    state.model?.provider === FOUNDRY_PROVIDER ? await availableFoundryConnection() : null
-  const listed = models.filter((model) =>
-    model.id.startsWith(`${FOUNDRY_PROVIDER}/`)
-      ? Boolean(
-          foundry &&
-          state.model?.id === foundry.id &&
-          model.id === `${FOUNDRY_PROVIDER}/${foundry.id}`
-        )
-      : true
-  )
   return {
     models: listed,
     current: piRpcStateOptions(state)
   }
+}
+
+function filterPiFoundryModels<T extends { id: string }>(
+  models: readonly T[],
+  foundryId?: string
+): T[] {
+  const selectedId = foundryId ? `${FOUNDRY_PROVIDER}/${foundryId}` : undefined
+  return models.filter(
+    (model) => !model.id.startsWith(`${FOUNDRY_PROVIDER}/`) || model.id === selectedId
+  )
 }
 
 export function piRpcStateOptions(state: {

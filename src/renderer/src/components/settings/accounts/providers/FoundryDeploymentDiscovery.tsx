@@ -54,7 +54,7 @@ export function FoundryDeploymentDiscovery({
     setSubscriptionsLoading(true)
     setError(undefined)
     void discovery
-      .listSubscriptions()
+      .listSubscriptions(refresh)
       .then((result) => {
         if ('error' in result) {
           setError(result.error)

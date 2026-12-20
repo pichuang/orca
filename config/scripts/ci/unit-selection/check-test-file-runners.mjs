@@ -2,7 +2,7 @@
 // Static gate: a checked-in test file that no runner collects passes vacuously, so every one must be collected.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
@@ -254,12 +254,7 @@ function trackedCodeSources(root) {
   return new Map(
     stdout
       .split('\0')
-      .filter(
-        (file) =>
-          existsSync(path.join(root, file)) &&
-          CODE_FILE.test(file) &&
-          !file.split('/').includes('node_modules')
-      )
+      .filter((file) => CODE_FILE.test(file) && !file.split('/').includes('node_modules'))
       .map((file) => [file, readFileSync(path.join(root, file), 'utf8')])
   )
 }

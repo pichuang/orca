@@ -53,9 +53,17 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [status, setStatus] = useState('')
   const [confirm, setConfirm] = useState(false)
   const probe = useRef<string | null>(null)
+  const focusSaveAfterRemove = useRef(false)
   const removeButtonRef = useRef<HTMLButtonElement>(null)
   const saveButtonRef = useRef<HTMLButtonElement>(null)
 
+  useEffect(() => {
+    if (busy || !focusSaveAfterRemove.current) {
+      return
+    }
+    focusSaveAfterRemove.current = false
+    saveButtonRef.current?.focus({ preventScroll: true })
+  }, [busy])
   function populate(next: FoundryState) {
     setState(next)
     setEndpoint(next.connection?.endpoint ?? '')
@@ -155,8 +163,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       return
     }
     probe.current = null
-    setBusy(null)
     if (!result || 'error' in result) {
+      setBusy(null)
       setDiagnostic(
         result && 'error' in result
           ? (result.diagnostic ?? { stage: 'configuration', failure: result.error })
@@ -187,10 +195,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
             ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
             : t('foundry.removed', 'Deployment removed. Open a new chat to select another model.')
       )
-      if (action === 'remove') {
-        requestAnimationFrame(() => saveButtonRef.current?.focus({ preventScroll: true }))
-      }
+      focusSaveAfterRemove.current = action === 'remove'
     }
+    setBusy(null)
   }
 
   return (
@@ -248,7 +255,6 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 spellCheck={false}
                 value={endpoint}
                 required
-                aria-required="true"
                 onChange={(event) => setEndpoint(event.target.value)}
                 placeholder={foundryEndpointPlaceholder(wire, t)}
                 aria-invalid={error === 'endpoint'}
@@ -262,7 +268,6 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 spellCheck={false}
                 value={deployment}
                 required
-                aria-required="true"
                 onChange={(event) => setDeployment(event.target.value)}
                 aria-invalid={error === 'deployment'}
                 aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}

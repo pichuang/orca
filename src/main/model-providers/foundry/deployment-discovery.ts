@@ -10,12 +10,25 @@ import {
   DEPLOYMENT_PAGE_LIMIT,
   readArmPages
 } from './foundry-arm-rest'
-import { getFoundryArmToken, listFoundrySubscriptions } from './foundry-discovery-azure-cli'
+import {
+  getFoundryArmToken,
+  listFoundrySubscriptions as readFoundrySubscriptions
+} from './foundry-discovery-azure-cli'
 import { FoundryDiscoveryError } from './foundry-discovery-error'
-import { resolveFoundrySubscriptionIdentity } from './azure-cli-profile'
+import {
+  invalidateFoundryIdentityCache,
+  resolveFoundrySubscriptionIdentity
+} from './azure-cli-profile'
 import { FoundryError } from './foundry-error'
 
-export { FoundryDiscoveryError, listFoundrySubscriptions }
+export { FoundryDiscoveryError }
+
+export async function listFoundrySubscriptions(signal: AbortSignal, refresh = false) {
+  if (refresh) {
+    invalidateFoundryIdentityCache()
+  }
+  return readFoundrySubscriptions(signal)
+}
 
 const accountSchema = lazyZodSchema(() =>
   z.object({
@@ -163,6 +176,9 @@ export async function discoverFoundryDeployments(rawSubscriptionId: string, sign
       (error.code === 'entra-cli' || error.code === 'entra-login')
     ) {
       throw new FoundryDiscoveryError(error.code)
+    }
+    if (error instanceof FoundryError && error.code === 'entra-identity') {
+      throw new FoundryDiscoveryError('subscription')
     }
     throw new FoundryDiscoveryError('entra-token')
   }
