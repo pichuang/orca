@@ -31,7 +31,7 @@ async function readJson(body: ReadableStream<Uint8Array>): Promise<unknown> {
 
 async function classifyResponse(response: Response, entra: boolean): Promise<FoundryFailure> {
   const { status, body } = response
-  if ((status === 400 || status === 403) && body) {
+  if ((status === 400 || status === 403 || (status === 401 && entra)) && body) {
     // Use allowlisted error signals only, never the upstream text as display copy.
     const parsed = upstreamError.safeParse(await readJson(body).catch(() => undefined))
     const code = parsed.data?.error.code?.toLowerCase()
@@ -44,6 +44,9 @@ async function classifyResponse(response: Response, entra: boolean): Promise<Fou
         return 'content-filter'
       }
       return 'bad-request'
+    }
+    if (status === 401 && code === 'permissiondenied') {
+      return 'entra-role'
     }
     if (
       code === 'publicnetworkaccessdisabled' ||
@@ -104,27 +107,34 @@ export function classifyFailure(error: unknown, signal: AbortSignal): FoundryFai
   return 'network'
 }
 
-export async function requestResponses(
+export async function requestFoundry(
   target: FoundryTarget,
   payload: Record<string, unknown>,
   signal: AbortSignal
 ) {
   const auth = await target.authorize(signal)
   signal.throwIfAborted()
-  const response = await mainSessionFetch(`${target.endpoint}/openai/v1/responses`, {
+  const responses = target.wire === 'openai-responses'
+  const path = responses ? '/openai/v1/responses' : '/openai/v1/chat/completions'
+  const response = await mainSessionFetch(`${target.endpoint}${path}`, {
     method: 'POST',
     redirect: 'manual',
     signal,
-    headers: { 'content-type': 'application/json', ...auth.headers },
+    headers: {
+      'content-type': 'application/json',
+      ...(auth.kind === 'entra'
+        ? { authorization: `Bearer ${auth.token}` }
+        : { 'api-key': auth.key })
+    },
     body: JSON.stringify({ ...payload, model: target.deployment, store: false })
   })
   if (!response.ok || !response.body) {
     const { status } = response
-    if (status === 401 && 'onUnauthorized' in auth) {
+    const retryAfter = status === 429 ? response.headers.get('retry-after') : null
+    const reason = await classifyResponse(response, auth.kind === 'entra')
+    if (reason === 'entra-unauthorized' && auth.kind === 'entra') {
       auth.onUnauthorized?.()
     }
-    const retryAfter = status === 429 ? response.headers.get('retry-after') : null
-    const reason = await classifyResponse(response, 'authorization' in auth.headers)
     signal.throwIfAborted()
     throw new FoundryError(
       reason,
@@ -135,22 +145,33 @@ export async function requestResponses(
   return response.body
 }
 
+const responsesProbe = lazyZodSchema(() =>
+  z.object({ status: z.enum(['completed', 'incomplete']) })
+)
+const chatProbe = lazyZodSchema(() =>
+  z.object({
+    choices: z.array(z.object({ finish_reason: z.enum(['stop', 'length']) })).min(1)
+  })
+)
+
 export async function testDeployment(store: FoundryStore, input: unknown, signal: AbortSignal) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
   const draft = await store.prepareTest(input)
   try {
-    const body = await requestResponses(
+    const responses = draft.target.wire === 'openai-responses'
+    const body = await requestFoundry(
       draft.target,
-      { input: 'Reply OK', max_output_tokens: 32, stream: false },
+      responses
+        ? { input: 'Reply OK', max_output_tokens: 32, stream: false }
+        : {
+            messages: [{ role: 'user', content: 'Reply OK' }],
+            max_completion_tokens: 32,
+            stream: false
+          },
       timeout
     )
     const result = await readJson(body)
-    if (
-      !result ||
-      typeof result !== 'object' ||
-      !('status' in result) ||
-      (result.status !== 'completed' && result.status !== 'incomplete')
-    ) {
+    if (!(responses ? responsesProbe : chatProbe).safeParse(result).success) {
       throw new FoundryError('response')
     }
     const state = await store.list()

@@ -5,17 +5,24 @@ export const FOUNDRY_TOKEN_SCOPES = [
 
 export type FoundryTokenScope = (typeof FOUNDRY_TOKEN_SCOPES)[number]
 
+export const FOUNDRY_WIRES = ['openai-responses', 'openai-chat-completions'] as const
+export type FoundryWire = (typeof FOUNDRY_WIRES)[number]
+export const DEFAULT_FOUNDRY_WIRE: FoundryWire = 'openai-responses'
+export const FOUNDRY_PROVIDER = 'orca-foundry'
+
 export type FoundryAuth = { kind: 'api-key' } | { kind: 'entra'; scope: FoundryTokenScope }
 
 export type FoundryConnection = {
   id: string
   endpoint: string
   deployment: string
+  wire: FoundryWire
   auth: FoundryAuth
 }
 
 export type FoundryState = { revision: string | null; connection: FoundryConnection | null }
-export type FoundryDraft = Omit<FoundryConnection, 'id' | 'auth'> & {
+export type FoundryDraft = Omit<FoundryConnection, 'id' | 'auth' | 'wire'> & {
+  wire?: FoundryWire
   revision: string | null
   auth: { kind: 'api-key'; apiKey: string } | Extract<FoundryAuth, { kind: 'entra' }>
 }

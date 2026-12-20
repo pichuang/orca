@@ -14,7 +14,8 @@ import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-s
 import type { AgentSessionCommandsResult } from '../../../../shared/agent-session/agent-session-wire'
 import type { AgentSessionOptionsResult } from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
 import { availableFoundryConnection } from '../../../model-providers/foundry/connection-store'
-import { FOUNDRY_PROVIDER } from '../../managed-extensions/foundry-provider-source'
+import { FOUNDRY_PROVIDER } from '../../../../shared/model-providers/foundry-connection'
+import { FoundryError } from '../../../model-providers/foundry/foundry-error'
 import { piRpcStateSchema } from '../rpc-protocol'
 import type { PiRpcModel } from './rpc-model-schema'
 
@@ -180,6 +181,7 @@ export async function applyPiRpcSessionOption(
     signal?: AbortSignal
     /** Pi announces no model switch; its set_model reply is the model now in force. */
     modelApplied?: (model: PiRpcModel) => void
+    foundryId?: string
   } = {},
   proof?: PiRpcOptionProof
 ): Promise<Readonly<Record<string, string>>> {
@@ -188,6 +190,12 @@ export async function applyPiRpcSessionOption(
   if (key === 'model') {
     const model = parsePiModelOptionId(value)
     modelSchema.parse({ provider: model.provider, id: model.modelId })
+    if (model.provider === FOUNDRY_PROVIDER) {
+      const active = await availableFoundryConnection()
+      if (model.modelId !== options.foundryId || model.modelId !== active?.id) {
+        throw new FoundryError('removed')
+      }
+    }
     command = 'set_model'
     params = model
   } else if (key === 'effort') {

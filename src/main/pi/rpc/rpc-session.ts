@@ -227,6 +227,10 @@ export class PiRpcSession {
     return this.optionObservations.read()
   }
 
+  get foundryId() {
+    return this.resolvedLaunch.foundry?.id
+  }
+
   async close(requested = true): ReturnType<PiRpcConnection['close']> {
     this.historyCatchUp?.abort()
     this.dialogs.foundry.abort()

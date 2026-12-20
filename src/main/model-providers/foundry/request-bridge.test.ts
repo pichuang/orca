@@ -3,6 +3,8 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { expect, it } from 'vitest'
 import { issueFoundryRequest } from './request-bridge'
+import type { FoundryTarget } from './connection-store'
+import { requestFoundry } from './openai-v1'
 
 it.each(['api-key', 'entra'])(
   'binds a single Responses stream to its own ticket and substitutes host %s credentials',
@@ -26,12 +28,10 @@ it.each(['api-key', 'entra'])(
       throw new Error('Missing test server')
     }
     const store = {
-      resolve: async () => ({
-        id,
+      resolve: async (): Promise<FoundryTarget> => ({
         authorize: async () =>
-          kind === 'api-key'
-            ? { headers: { 'api-key': apiKey } }
-            : { headers: { authorization: `Bearer ${apiKey}` } },
+          kind === 'api-key' ? { kind: 'api-key', key: apiKey } : { kind: 'entra', token: apiKey },
+        wire: 'openai-responses',
         deployment: 'demo',
         endpoint: `http://127.0.0.1:${address.port}`
       })
@@ -42,7 +42,7 @@ it.each(['api-key', 'entra'])(
       const a = JSON.parse(await issueFoundryRequest(store, id, first.signal))
       const b = JSON.parse(await issueFoundryRequest(store, id, second.signal))
       const send = (token: string) =>
-        fetch(`http://127.0.0.1:${a.port}/responses`, {
+        fetch(`http://127.0.0.1:${a.port}/inference`, {
           method: 'POST',
           headers: { authorization: `Bearer ${token}`, 'api-key': 'wrong' },
           body: JSON.stringify({
@@ -86,3 +86,38 @@ it.each(['api-key', 'entra'])(
     }
   }
 )
+
+it('never changes the Chat Completions wire or invalidates a valid token on 401 PermissionDenied', async () => {
+  const requests: string[] = []
+  let invalidations = 0
+  const failures = ['PermissionDenied', 'InvalidToken']
+  await using upstream = createServer((req, res) => {
+    requests.push(req.url ?? '')
+    res.writeHead(401, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { code: failures.shift(), message: 'private diagnostic' } }))
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const address = upstream.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('Missing test server')
+  }
+  const target: FoundryTarget = {
+    wire: 'openai-chat-completions',
+    deployment: 'demo',
+    endpoint: `http://127.0.0.1:${address.port}`,
+    authorize: async () => ({
+      kind: 'entra',
+      token: 'fixture',
+      onUnauthorized: () => {
+        invalidations++
+      }
+    })
+  }
+  const send = () => requestFoundry(target, {}, new AbortController().signal)
+  await expect(send()).rejects.toMatchObject({ code: 'entra-role', status: 401 })
+  expect(invalidations).toBe(0)
+  await expect(send()).rejects.toMatchObject({ code: 'entra-unauthorized', status: 401 })
+  expect(invalidations).toBe(1)
+  expect(requests).toEqual(['/openai/v1/chat/completions', '/openai/v1/chat/completions'])
+})

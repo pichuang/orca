@@ -1,13 +1,16 @@
 import { Cloud } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
+  DEFAULT_FOUNDRY_WIRE,
   FOUNDRY_TOKEN_SCOPES,
+  FOUNDRY_WIRES,
   type FoundryApi,
   type FoundryAuth,
   type FoundryFailure,
   type FoundryDraft,
   type FoundryState,
-  type FoundryTokenScope
+  type FoundryTokenScope,
+  type FoundryWire
 } from '../../../../../../shared/model-providers/foundry-connection'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
@@ -51,6 +54,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [state, setState] = useState<FoundryState>()
   const [endpoint, setEndpoint] = useState('')
   const [deployment, setDeployment] = useState('')
+  const [wire, setWire] = useState<FoundryWire>(DEFAULT_FOUNDRY_WIRE)
   const [auth, setAuth] = useState<FoundryAuth['kind']>('api-key')
   const [apiKey, setKey] = useState('')
   const [scope, setScope] = useState<FoundryTokenScope>(FOUNDRY_TOKEN_SCOPES[0])
@@ -64,6 +68,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     setState(next)
     setEndpoint(next.connection?.endpoint ?? '')
     setDeployment(next.connection?.deployment ?? '')
+    setWire(next.connection?.wire ?? DEFAULT_FOUNDRY_WIRE)
     const savedAuth = next.connection?.auth
     setAuth(savedAuth?.kind ?? 'api-key')
     setScope(savedAuth?.kind === 'entra' ? savedAuth.scope : FOUNDRY_TOKEN_SCOPES[0])
@@ -115,6 +120,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     const draft: FoundryDraft = {
       endpoint: endpoint.trim(),
       deployment: deployment.trim(),
+      wire,
       auth:
         auth === 'entra' ? { kind: 'entra', scope } : { kind: 'api-key', apiKey: apiKey.trim() },
       revision: state.revision
@@ -161,7 +167,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
         api
           ? t(
               'foundry.description',
-              'Use one GPT Responses deployment in a new local Pi chat. Requires Pi 1.10 or later.'
+              'Use one Microsoft Foundry deployment in a new local Pi chat. Requires Pi 1.10 or later.'
             )
           : t('foundry.desktop', 'Available only on the local desktop outside WSL.')
       }
@@ -201,6 +207,32 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 aria-invalid={error === 'deployment'}
                 aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}
               />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="foundry-wire">{t('foundry.wire', 'Model API')}</Label>
+              <Select
+                value={wire}
+                onValueChange={(value) => {
+                  const selected = FOUNDRY_WIRES.find((option) => option === value)
+                  if (selected) {
+                    setWire(selected)
+                    clearFeedback()
+                  }
+                }}
+                disabled={!state || !!busy}
+              >
+                <SelectTrigger id="foundry-wire" size="sm" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="openai-responses">
+                    {t('foundry.responses', 'OpenAI Responses')}
+                  </SelectItem>
+                  <SelectItem value="openai-chat-completions">
+                    {t('foundry.chatCompletions', 'OpenAI Chat Completions')}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="foundry-auth">{t('foundry.auth', 'Authentication')}</Label>
