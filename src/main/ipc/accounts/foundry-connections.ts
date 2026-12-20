@@ -7,7 +7,8 @@ import type {
   FoundryResult,
   FoundryState
 } from '../../../shared/model-providers/foundry-connection'
-import { desktopFoundryStore, FoundryError } from '../../model-providers/foundry/connection-store'
+import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
+import { FoundryError } from '../../model-providers/foundry/foundry-error'
 import { testDeployment } from '../../model-providers/foundry/openai-v1'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import { isFullTrustUIRendererMainFrame } from '../ui'

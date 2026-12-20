@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { once } from 'node:events'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
-import { type FoundryStore, FoundryError } from './connection-store'
+import type { FoundryStore } from './connection-store'
+import { FoundryError } from './foundry-error'
 import { classifyFailure, requestResponses } from './openai-v1'
 
 const payload = lazyZodSchema(() =>

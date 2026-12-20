@@ -9,6 +9,18 @@ export const FOUNDRY_COPY = {
   storage: 'Unlock your OS keychain or replace the API key in Settings.',
   conflict: 'The connection changed. Reopen Settings to check the deployment.',
   unauthorized: 'Check the API key for this resource.',
+  'entra-cli': 'Install Azure CLI on this computer and make az available on PATH.',
+  'entra-login': 'Run az login on this computer with an account in the resource tenant.',
+  'entra-tenant':
+    'The Azure CLI account is not authorized in this tenant. Sign in to the resource tenant.',
+  'entra-token':
+    'Azure CLI could not provide a token. Check your CLI version, sign-in and network.',
+  'entra-scope': 'Check that the token scope is supported by this resource and tenant.',
+  'entra-unauthorized': 'Check your Azure CLI account, resource tenant and token scope.',
+  'entra-role':
+    'Check the Cognitive Services OpenAI User role on this resource and any network restrictions.',
+  'network-acl':
+    'The resource denies network access. Connect from an allowed network or private endpoint.',
   forbidden: 'Check API key access and network restrictions on the resource.',
   missing: 'Check the resource URL, deployment name and Responses support.',
   removed: 'Check the saved deployment and open a new Pi chat with Pi 1.10 or later.',
@@ -21,5 +33,8 @@ export const FOUNDRY_COPY = {
   server:
     'Foundry could not process the request. Check service health and usage before trying again.',
   interrupted: 'The response was interrupted. Check usage before trying again.',
+  'bad-request': 'Foundry rejected the request. Check the input and model options.',
+  'content-filter': 'Foundry blocked the request under its content policy.',
+  'context-length': 'The request exceeds the context window.',
   response: 'Unexpected response. Check GPT Responses support for this deployment.'
 } satisfies Record<FoundryFailure, string>

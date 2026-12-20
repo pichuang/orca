@@ -1,13 +1,23 @@
+export const FOUNDRY_TOKEN_SCOPES = [
+  'https://cognitiveservices.azure.com/.default',
+  'https://ai.azure.com/.default'
+] as const
+
+export type FoundryTokenScope = (typeof FOUNDRY_TOKEN_SCOPES)[number]
+
+export type FoundryAuth = { kind: 'api-key' } | { kind: 'entra'; scope: FoundryTokenScope }
+
 export type FoundryConnection = {
   id: string
   endpoint: string
   deployment: string
+  auth: FoundryAuth
 }
 
 export type FoundryState = { revision: string | null; connection: FoundryConnection | null }
-export type FoundryDraft = Omit<FoundryConnection, 'id'> & {
+export type FoundryDraft = Omit<FoundryConnection, 'id' | 'auth'> & {
   revision: string | null
-  apiKey: string
+  auth: { kind: 'api-key'; apiKey: string } | Extract<FoundryAuth, { kind: 'entra' }>
 }
 export type FoundryFailure =
   | 'invalid'
@@ -20,6 +30,14 @@ export type FoundryFailure =
   | 'storage'
   | 'conflict'
   | 'unauthorized'
+  | 'entra-cli'
+  | 'entra-login'
+  | 'entra-tenant'
+  | 'entra-token'
+  | 'entra-scope'
+  | 'entra-unauthorized'
+  | 'entra-role'
+  | 'network-acl'
   | 'forbidden'
   | 'missing'
   | 'throttled'
@@ -28,6 +46,9 @@ export type FoundryFailure =
   | 'timeout'
   | 'cancelled'
   | 'network'
+  | 'bad-request'
+  | 'content-filter'
+  | 'context-length'
   | 'response'
 
 export type FoundryResult = { state: FoundryState } | { error: FoundryFailure }
