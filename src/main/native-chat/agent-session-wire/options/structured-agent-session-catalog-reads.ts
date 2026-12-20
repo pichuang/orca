@@ -2,6 +2,7 @@ import type { AgentModelCatalogReadParams } from '../../agent-model-catalog/agen
 import { withinAgentModelCatalogRead } from '../../agent-model-catalog/agent-model-catalog-operation'
 import { resolveAgentModelCatalogReadRecords } from '../../agent-model-catalog/agent-model-catalog-running-account'
 import type { AgentSessionModelCatalogResult } from '../../../../shared/agent-session/agent-session-wire'
+import { filterFoundryCatalog } from '../../../model-providers/foundry/connection-store'
 import type {
   StructuredAgentSessionHostDeps,
   StructuredAgentSessionHostSession
@@ -33,10 +34,11 @@ export function createStructuredAgentSessionCatalogReads(
     scopeOwned: (
       params: AgentModelCatalogReadParams
     ) => ReturnType<typeof structuredAgentSessionCatalogScopeOwned>
+    liveModelIds: (id: string) => Promise<ReadonlySet<string> | undefined>
   }
 ) {
   return async (params: AgentModelCatalogReadParams): Promise<AgentSessionModelCatalogResult> => {
-    const { deps, serialize, scopeOwned } = context()
+    const { deps, serialize, scopeOwned, liveModelIds } = context()
     const catalog = deps.modelCatalog
     if (!catalog) {
       return { origin: 'unknown' }
@@ -59,8 +61,11 @@ export function createStructuredAgentSessionCatalogReads(
       return { origin: 'unknown' }
     }
     const request = { ...params, records, operation, deadline: operation.deadline }
-    return params.savedOnly || params.waitForListing
+    const result = await (params.savedOnly || params.waitForListing
       ? catalog.read(request)
-      : catalog.demandAndRead(request)
+      : catalog.demandAndRead(request))
+    return params.agent === 'pi'
+      ? filterFoundryCatalog(result, id ? await liveModelIds(id) : undefined)
+      : result
   }
 }

@@ -33,6 +33,7 @@ import {
   startupAcquisitionRefusal,
   providerExitObserved,
   startFailureDiagnosticOf,
+  foundryRemovedDiagnosticOf,
   structuredAgentSessionStartFailure
 } from '../startup/structured-agent-session-failure-text'
 import { structuredAgentSessionFailureWordsContext } from '../operations/structured-agent-session-send-preparation'
@@ -130,6 +131,9 @@ function isSpawnSettledAcquisitionFailure(error: unknown): error is Error {
 function failedAcquisitionDetails(
   error: unknown
 ): AgentSessionRefusalDetailsByCode['agent_session_operation_invalid'] | undefined {
+  if (foundryRemovedDiagnosticOf(error)) {
+    return { reason: 'providerRejected' }
+  }
   const installation = agentCliInstallationProblemOf(error)
   if (installation) {
     return { reason: 'attachFailed', ...agentCliInstallationFacts(installation) }

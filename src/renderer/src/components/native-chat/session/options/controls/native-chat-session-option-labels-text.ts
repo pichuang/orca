@@ -11,6 +11,11 @@ import {
 
 const PIECES: Record<NativeChatSessionOptionCopyId, (values?: { value0: string }) => string> = {
   model: () => translate('components.native-chat.composer.model', 'Model'),
+  foundryUnavailable: () =>
+    translate(
+      'components.native-chat.composer.foundryUnavailable',
+      'Microsoft Foundry · unavailable deployment'
+    ),
   effort: () => translate('components.native-chat.composer.effort', 'Effort'),
   fastMode: () => translate('components.native-chat.composer.fastMode', 'Fast mode'),
   speed: () => translate('components.native-chat.composer.speed', 'Speed'),

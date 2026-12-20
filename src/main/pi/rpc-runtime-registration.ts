@@ -28,7 +28,9 @@ function createPiRpcAdapter(context: StructuredAgentAdapterContext): StructuredA
         piRpcLaunchPart({
           logger: deps.logger,
           dataDirectory: deps.stateDirectory,
-          managedExtensionsEnabled: deps.piManagedExtensionsEnabled
+          managedExtensionsEnabled: deps.piManagedExtensionsEnabled,
+          excludeFoundry: (record) =>
+            Boolean(deps.isBotHome?.(record.location.workspaceId) || deps.isWorkerChat?.(record))
         })
       ),
     ...(deps.openPiConnection ? { openConnection: deps.openPiConnection } : {}),

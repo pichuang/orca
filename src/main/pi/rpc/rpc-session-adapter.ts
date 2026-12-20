@@ -206,6 +206,7 @@ export class PiRpcSessionAdapter implements StructuredAgentSessionAdapter {
       input.value,
       {
         signal: input.signal,
+        foundryId: session.foundryId,
         modelApplied: (model) => session.turns.usage.modelInForce(model)
       },
       session.optionProof

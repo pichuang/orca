@@ -32,6 +32,8 @@ import {
 import { checkPiRpcVersion, resolvePiRpcInvocation } from '../launch/rpc-launch-resolution'
 import { piModelOptionId, readPiRpcModelOptions, type PiRpcRequester } from './rpc-model-options'
 import { piRpcModelSchema } from './rpc-model-schema'
+import { availableFoundryConnection } from '../../../model-providers/foundry/connection-store'
+import { foundryExtension } from '../../managed-extensions/foundry-provider-source'
 import { piStoredCredentialProviders } from '../../pi-stored-credential-providers'
 
 export type PiSessionlessProbeConnection = PiRpcRequester & { close(): Promise<unknown> }
@@ -98,10 +100,12 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
       resolveWorkingDirectory: () => cwd
     })
     assertStructuredAgentResolutionCurrent(operation)
+    const foundry = await availableFoundryConnection()
     return {
       identity: { command, prefixArgs, cwd },
-      inputStamp: JSON.stringify(
-        await Promise.all([
+      inputStamp: JSON.stringify([
+        foundry?.id,
+        ...(await Promise.all([
           agentModelCatalogInputStamp({
             command,
             prefixArgs,
@@ -113,8 +117,8 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
           // Pi rewrites auth.json on every token refresh, so only its providers count; missing equals
           // Pi's first-run `{}`, so the probe creating it does not expire its own listing.
           piStoredCredentialProviders(accountDir)
-        ])
-      ),
+        ]))
+      ]),
       run: async (
         signal?: AbortSignal,
         runOperation = operation,
@@ -132,12 +136,21 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
         if (release.status === 'tooOld') {
           throw new Error(`pi at ${command} does not run structured chats`)
         }
+        let foundryLaunch: Awaited<ReturnType<typeof foundryExtension>>
+        try {
+          foundryLaunch = await foundryExtension(foundry, release)
+        } catch {
+          console.error(
+            'Microsoft Foundry extension could not be prepared; Foundry models will not be listed until fixed.'
+          )
+        }
         const launch = buildPiRpcLaunch({
           command,
           prefixArgs,
           cwd,
           ...piRpcSessionlessEnvironment(env),
           fullAccess: true,
+          foundry: foundryLaunch,
           tools: piSessionlessToolLimit(release, prefixArgs)
         })
         const success = await runAgentModelCatalogSession(

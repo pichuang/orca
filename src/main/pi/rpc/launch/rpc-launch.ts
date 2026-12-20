@@ -15,12 +15,14 @@ import { AgentCliInstallationError } from '../../../native-chat/agent-launch/age
 import type { PiBackgroundWorkLaunch } from '../background-work/rpc-background-work-bridge'
 import { PI_BACKGROUND_WORK_DIR_ENV } from '../background-work/rpc-background-work-bridge-source'
 import { PI_BOT_TOOLS_ENV } from '../../../bots/bot-tools-pi'
+import type { FoundryConnection } from '../../../../shared/model-providers/foundry-connection'
 
 export type PiRpcLaunchOptions = {
   command: string
   prefixArgs?: readonly string[]
   cwd: string
   fullAccess: boolean
+  foundry?: Pick<FoundryConnection, 'id' | 'deployment' | 'wire'> & { extension: string }
   extraArgs?: readonly string[]
   env?: Record<string, string>
   envToDelete?: readonly string[]
@@ -200,6 +202,7 @@ export function buildPiRpcLaunch(options: PiRpcLaunchOptions): ProviderProcessLa
       // Plain names replace the whole selection, a resumed session's included, and leave MCP tools undeclared.
       ...(options.tools === 'read' ? ['--tools', PI_READ_TOOLS.join(','), '--no-mcp'] : []),
       ...(options.tools === 'none' ? ['--no-tools', '--no-mcp'] : []),
+      ...(options.foundry ? ['--extension', options.foundry.extension] : []),
       ...(options.backgroundWork ? ['--extension', options.backgroundWork.extension] : []),
       ...(options.backgroundCompactionExtension
         ? ['--extension', options.backgroundCompactionExtension]
@@ -210,6 +213,15 @@ export function buildPiRpcLaunch(options: PiRpcLaunchOptions): ProviderProcessLa
     ],
     env: {
       ...options.env,
+      ...(options.foundry
+        ? {
+            ORCA_PI_FOUNDRY: JSON.stringify({
+              id: options.foundry.id,
+              deployment: options.foundry.deployment,
+              wire: options.foundry.wire
+            })
+          }
+        : {}),
       ...(options.backgroundWork
         ? { [PI_BACKGROUND_WORK_DIR_ENV]: options.backgroundWork.directory }
         : {}),

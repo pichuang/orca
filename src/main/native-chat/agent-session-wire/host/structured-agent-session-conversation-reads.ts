@@ -59,6 +59,18 @@ export function createStructuredAgentSessionConversationReads(context: () => Rea
   const readModelCatalog = createStructuredAgentSessionCatalogReads(() => ({
     deps: context().deps,
     serialize: context().serialize,
+    liveModelIds: async (id) => {
+      const { deps, sessions } = context()
+      const child = sessions.get(id)?.child
+      if (!child) {
+        return undefined
+      }
+      const options =
+        child.phase !== 'starting'
+          ? await deps.adapter.readOptions?.({ sessionId: id, fence: child.fence })
+          : undefined
+      return new Set(options?.models.map(({ id }) => id))
+    },
     scopeOwned: async (params) => {
       const record = params.sessionId
         ? context().deps.store.getConversation(params.sessionId)
