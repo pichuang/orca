@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { validateArmNextLink } from './foundry-arm-rest'
 import { FoundryDiscoveryError } from './foundry-discovery-error'
+import { getFoundryArmToken } from './foundry-discovery-azure-cli'
 
 const expectedPath = '/subscriptions/subscription-id/providers/Microsoft.CognitiveServices/accounts'
 const apiVersion = '2025-06-01'
@@ -29,3 +30,24 @@ it.each([
     new FoundryDiscoveryError('response')
   )
 })
+
+it.each(['subscription', 'tenant'] as const)(
+  'uses only the selected %s identity for the ARM token',
+  async (kind) => {
+    let args: string[] = []
+    await getFoundryArmToken(
+      { kind, subscriptionId: 'subscription', tenantId: 'tenant', userFingerprint: 'profile' },
+      new AbortController().signal,
+      async (received) => {
+        args = received
+        return JSON.stringify({
+          accessToken: 'fixture',
+          expires_on: Math.floor(Date.now() / 1000) + 60
+        })
+      }
+    )
+    expect(args).toContain(kind === 'subscription' ? '--subscription' : '--tenant')
+    expect(args).not.toContain(kind === 'subscription' ? '--tenant' : '--subscription')
+    expect(args).toContain('https://management.azure.com/.default')
+  }
+)

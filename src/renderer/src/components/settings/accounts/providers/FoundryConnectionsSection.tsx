@@ -111,7 +111,12 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     if (!state || !api || busy) {
       return
     }
-    if (action !== 'remove' && auth === 'entra' && identityKind !== 'default' && !identityReference) {
+    if (
+      action !== 'remove' &&
+      auth === 'entra' &&
+      identityKind !== 'default' &&
+      !identityReference
+    ) {
       setDiagnostic({ stage: 'configuration', failure: 'entra-identity' })
       return
     }
@@ -303,7 +308,11 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
           {api.discovery && (
             <FoundryDeploymentDiscovery
               discovery={api.discovery}
-              identity={identityKind === 'default' ? { kind: 'default' } : { kind: identityKind, reference: identityReference }}
+              identity={
+                identityKind === 'default'
+                  ? { kind: 'default' }
+                  : { kind: identityKind, reference: identityReference }
+              }
               onImport={(item) => {
                 setEndpoint(item.endpoint)
                 setDeployment(item.deployment)

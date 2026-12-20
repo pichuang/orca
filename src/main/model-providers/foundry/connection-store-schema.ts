@@ -11,8 +11,10 @@ import { FoundryError } from './foundry-error'
 import { foundryEntraAuthSchema } from './entra-auth-schema'
 
 const endpoints = {
-  openai: /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:services\.ai|openai)\.azure\.com(?:\/openai\/v1)?\/?$/i,
-  anthropic: /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.services\.ai\.azure\.com(?:\/anthropic\/v1(?:\/messages)?)?\/?$/i
+  openai:
+    /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:services\.ai|openai)\.azure\.com(?:\/openai\/v1)?\/?$/i,
+  anthropic:
+    /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.services\.ai\.azure\.com(?:\/anthropic\/v1(?:\/messages)?)?\/?$/i
 }
 function supportsEndpoint({ endpoint, wire }: { endpoint: string; wire: FoundryWire }) {
   return endpoints[wire === 'anthropic-messages' ? 'anthropic' : 'openai'].test(endpoint)
@@ -26,24 +28,28 @@ const apiKey = lazyZodSchema(() =>
     .regex(/^[!-~]+$/)
 )
 export const foundryDraftSchema = lazyZodSchema(() =>
-  z.strictObject({
-    endpoint,
-    deployment,
-    wire: z.enum(FOUNDRY_WIRES).default(DEFAULT_FOUNDRY_WIRE),
-    auth: z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('api-key'), apiKey: z.union([apiKey, z.literal('')]) }),
-      foundryEntraAuthSchema
-    ]),
-    revision: z.uuid().nullable()
-  }).refine(supportsEndpoint, { path: ['endpoint'] })
+  z
+    .strictObject({
+      endpoint,
+      deployment,
+      wire: z.enum(FOUNDRY_WIRES).default(DEFAULT_FOUNDRY_WIRE),
+      auth: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('api-key'), apiKey: z.union([apiKey, z.literal('')]) }),
+        foundryEntraAuthSchema
+      ]),
+      revision: z.uuid().nullable()
+    })
+    .refine(supportsEndpoint, { path: ['endpoint'] })
 )
 const connection = lazyZodSchema(() =>
-  z.strictObject({
-    endpoint,
-    deployment,
-    id: z.uuid(),
-    wire: z.enum(FOUNDRY_WIRES).default(DEFAULT_FOUNDRY_WIRE)
-  }).refine(supportsEndpoint, { path: ['endpoint'] })
+  z
+    .strictObject({
+      endpoint,
+      deployment,
+      id: z.uuid(),
+      wire: z.enum(FOUNDRY_WIRES).default(DEFAULT_FOUNDRY_WIRE)
+    })
+    .refine(supportsEndpoint, { path: ['endpoint'] })
 )
 const entry = lazyZodSchema(() =>
   z.union([

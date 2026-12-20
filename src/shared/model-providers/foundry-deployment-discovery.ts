@@ -43,6 +43,9 @@ export type FoundryDiscoveryFailure =
 
 export type FoundryDeploymentDiscoveryApi = {
   listSubscriptions(): Promise<FoundrySubscriptionsResult>
-  discoverDeployments(subscriptionId: string, identity: FoundryIdentitySelection): Promise<FoundryDeploymentsResult>
+  discoverDeployments(
+    subscriptionId: string,
+    identity: FoundryIdentitySelection
+  ): Promise<FoundryDeploymentsResult>
   cancel(): Promise<void>
 }

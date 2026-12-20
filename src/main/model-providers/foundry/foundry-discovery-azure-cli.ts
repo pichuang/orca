@@ -141,10 +141,7 @@ export async function getFoundryArmToken(
   signal: AbortSignal,
   runner: AzureCliRunner = runAzureCli
 ): Promise<AccessToken> {
-  const raw = await runner(
-    buildAzureCliTokenArgs(ARM_SCOPE, identity),
-    signal
-  )
+  const raw = await runner(buildAzureCliTokenArgs(ARM_SCOPE, identity), signal)
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)

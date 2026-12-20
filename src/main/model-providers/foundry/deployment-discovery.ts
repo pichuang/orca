@@ -137,7 +137,11 @@ function parseDeployment(
   }
 }
 
-export async function discoverFoundryDeployments(rawSubscriptionId: string, rawIdentity: unknown, signal: AbortSignal) {
+export async function discoverFoundryDeployments(
+  rawSubscriptionId: string,
+  rawIdentity: unknown,
+  signal: AbortSignal
+) {
   const subscriptionId = z.uuid().safeParse(rawSubscriptionId)
   if (!subscriptionId.success) {
     throw new FoundryDiscoveryError('subscription')
@@ -158,7 +162,10 @@ export async function discoverFoundryDeployments(rawSubscriptionId: string, rawI
   try {
     identity = await resolveFoundryTokenIdentity(selection.data, signal)
   } catch (error) {
-    if (error instanceof FoundryError && (error.code === 'entra-cli' || error.code === 'entra-login')) {
+    if (
+      error instanceof FoundryError &&
+      (error.code === 'entra-cli' || error.code === 'entra-login')
+    ) {
       throw new FoundryDiscoveryError(error.code)
     }
     throw new FoundryDiscoveryError('entra-token')

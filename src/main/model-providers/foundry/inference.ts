@@ -15,18 +15,6 @@ import { FoundryError } from './foundry-error'
 
 type FoundryProbeStore = Pick<FoundryStore, 'prepareTest' | 'list'>
 
-const upstreamError = lazyZodSchema(() =>
-  z.object({
-    error: z
-      .object({
-        code: z.string().optional(),
-        type: z.string().optional(),
-        message: z.string().optional()
-      })
-      .optional()
-  })
-)
-
 async function readJson(body: ReadableStream<Uint8Array>): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
@@ -45,8 +33,7 @@ async function classifyResponse(response: Response, auth: 'api-key' | 'entra') {
   if (response.body) {
     value = await readJson(response.body).catch(() => undefined)
   }
-  const parsed = upstreamError.safeParse(value)
-  return classifyFoundryResponse(response.status, parsed.success ? parsed.data : value, auth)
+  return classifyFoundryResponse(response.status, value, auth)
 }
 
 export function classifyFailure(error: unknown, signal: AbortSignal): FoundryFailure {
@@ -201,7 +188,8 @@ export async function testDeployment(
     }
     if (
       ('status' in parsed.data && parsed.data.status === 'incomplete') ||
-      ('choices' in parsed.data && parsed.data.choices.some((choice) => choice.finish_reason === 'length')) ||
+      ('choices' in parsed.data &&
+        parsed.data.choices.some((choice) => choice.finish_reason === 'length')) ||
       ('stop_reason' in parsed.data && parsed.data.stop_reason === 'max_tokens')
     ) {
       throw new FoundryError('incomplete')
