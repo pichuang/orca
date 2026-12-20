@@ -1,3 +1,4 @@
+import { piFoundryLaunch } from '../../managed-extensions/foundry-provider-source'
 import { piConversationFiles, readPiSessionHeader, samePiDirectory } from './pi-session-header'
 export { readPiSessionHeader, samePiDirectory } from './pi-session-header'
 import { isAbsolute } from 'node:path'
@@ -249,6 +250,7 @@ export function piRpcLaunchPart(
         prefixArgs,
         fullAccess: deps.resolveFullAccess?.() ?? true,
         previous,
+        ...(await piFoundryLaunch(basis, launchVersion)),
         ...(sessionFile || forkFile
           ? { lineage: piConversationFiles(record.providerHandleChain) }
           : {}),

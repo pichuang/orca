@@ -1,3 +1,4 @@
+import type { FoundryApi } from '../shared/model-providers/foundry-connection'
 import type {
   AntigravityAccountsApi,
   ClaudeAccountsApi,
@@ -201,6 +202,7 @@ export type PreloadApi = {
   }
   minimaxCredentials: MinimaxCredentialsApi
   zcodePlanCredentials: ZcodePlanCredentialsApi
+  foundry?: FoundryApi
   deepseekCredentials: DeepSeekCredentialsApi
   grokAccounts: GrokAccountsApi
   cursorAccounts: CursorAccountsApi

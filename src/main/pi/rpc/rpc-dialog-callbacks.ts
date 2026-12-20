@@ -1,3 +1,6 @@
+import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
+import { issueFoundryRequest } from '../../model-providers/foundry/request-bridge'
+import { FOUNDRY_PROVIDER, FOUNDRY_REQUEST } from '../managed-extensions/foundry-provider-source'
 import type { AgentSessionPromptResponse } from '../../../shared/agent-session/requests/prompts/agent-session-question-answer'
 import { HOST_COPY } from '../../../shared/host-copy/host-copy'
 import '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
@@ -32,6 +35,7 @@ export const PI_RPC_MAX_PENDING_DIALOGS = 32
 export const PI_RPC_MAX_PENDING_DIALOG_BYTES = 512 * 1024
 
 export class PiRpcDialogCallbacks {
+  readonly foundry = new AbortController()
   private readonly pending = new Map<string, Callback>()
   private pendingBytes = 0
   private refusedNoticeScope: string | null = null
@@ -43,7 +47,9 @@ export class PiRpcDialogCallbacks {
     private readonly send: (frame: JsonlRpcRecord) => Promise<void>,
     private readonly onFailed: (error: Error) => void,
     backgroundWorkDirectory: string | null,
-    private readonly onChildWork: (evidence: AgentChildWorkEvidence[]) => void
+    private readonly onChildWork: (evidence: AgentChildWorkEvidence[]) => void,
+    private readonly deployment?: string,
+    private readonly selectedModel?: () => string | undefined
   ) {
     this.backgroundWork = new PiRpcBackgroundWork(backgroundWorkDirectory)
     this.childWork = [PI_RPC_SUBAGENTS_CHANNEL, PI_RPC_BACKGROUND_COMMANDS_CHANNEL].map(
@@ -66,6 +72,7 @@ export class PiRpcDialogCallbacks {
   /** The child exited: its dialogs and any probe awaiting an answer can never be answered. */
   close(): void {
     this.cancelAll('agentEnded')
+    this.foundry.abort()
     this.backgroundWork.end()
     let hadLive = false
     for (const roster of this.childWork) {
@@ -77,6 +84,24 @@ export class PiRpcDialogCallbacks {
   }
 
   receive(frame: JsonlRpcRecord): void {
+    if (frame.method === 'input' && frame.title === FOUNDRY_REQUEST) {
+      const id = this.deployment
+      const allowed =
+        id && id === frame.placeholder && this.selectedModel?.() === `${FOUNDRY_PROVIDER}/${id}`
+      const ticket = allowed
+        ? issueFoundryRequest(desktopFoundryStore(), id, this.foundry.signal).catch(() => null)
+        : Promise.resolve(null)
+      void ticket
+        .then((value) =>
+          this.send({
+            type: 'extension_ui_response',
+            id: frame.id,
+            ...(value ? { value } : { cancelled: true })
+          })
+        )
+        .catch(() => this.foundry.abort())
+      return
+    }
     if (
       this.backgroundWork.receive(frame) ||
       this.childWork.some((roster) => roster.receive(frame))

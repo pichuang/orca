@@ -1,3 +1,5 @@
+import { availableFoundryConnection } from '../../../model-providers/foundry/connection-store'
+import { foundryExtension } from '../../managed-extensions/foundry-provider-source'
 import { agentModelCatalogInputStamp } from '../../../native-chat/agent-model-catalog/agent-model-catalog-input-stamp'
 import {
   assertStructuredAgentResolutionCurrent,
@@ -98,6 +100,7 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
       resolveWorkingDirectory: () => cwd
     })
     assertStructuredAgentResolutionCurrent(operation)
+    const foundry = await availableFoundryConnection()
     return {
       identity: { command, prefixArgs, cwd },
       inputStamp: JSON.stringify(
@@ -112,7 +115,8 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
           }),
           // Pi rewrites auth.json on every token refresh, so only its providers count; missing equals
           // Pi's first-run `{}`, so the probe creating it does not expire its own listing.
-          piStoredCredentialProviders(accountDir)
+          piStoredCredentialProviders(accountDir),
+          foundry?.id
         ])
       ),
       run: async (
@@ -138,6 +142,7 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
           cwd,
           ...piRpcSessionlessEnvironment(env),
           fullAccess: true,
+          foundry: await foundryExtension(foundry, release),
           tools: piSessionlessToolLimit(release, prefixArgs)
         })
         const success = await runAgentModelCatalogSession(

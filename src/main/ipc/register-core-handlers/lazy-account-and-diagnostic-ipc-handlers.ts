@@ -56,6 +56,13 @@ const CURSOR_ACCOUNT_CHANNELS = ['cursorAccounts:getStatus'] as const
 const COPILOT_ACCOUNT_CHANNELS = ['copilotAccounts:getStatus'] as const
 
 export function registerLazyAccountAndDiagnosticIpcHandlers(rateLimits: RateLimitService): void {
+  registerLazyIpcHandleGroup(
+    ['foundry:list', 'foundry:save', 'foundry:remove', 'foundry:test', 'foundry:cancel'],
+    async (ipc) => {
+      const { registerFoundryHandlers } = await import('../accounts/foundry-connections')
+      registerFoundryHandlers(ipc)
+    }
+  )
   registerLazyIpcHandleGroup(DIAGNOSTICS_CHANNELS, async (ipc) => {
     const { registerDiagnosticsHandlers } = await import('../diagnostics')
     registerDiagnosticsHandlers(ipc)

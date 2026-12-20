@@ -21,6 +21,7 @@ export type PiRpcLaunchOptions = {
   prefixArgs?: readonly string[]
   cwd: string
   fullAccess: boolean
+  foundry?: { extension: string; id: string }
   extraArgs?: readonly string[]
   env?: Record<string, string>
   envToDelete?: readonly string[]
@@ -200,6 +201,7 @@ export function buildPiRpcLaunch(options: PiRpcLaunchOptions): ProviderProcessLa
       // Plain names replace the whole selection, a resumed session's included, and leave MCP tools undeclared.
       ...(options.tools === 'read' ? ['--tools', PI_READ_TOOLS.join(','), '--no-mcp'] : []),
       ...(options.tools === 'none' ? ['--no-tools', '--no-mcp'] : []),
+      ...(options.foundry ? ['--extension', options.foundry.extension] : []),
       ...(options.backgroundWork ? ['--extension', options.backgroundWork.extension] : []),
       ...(options.backgroundCompactionExtension
         ? ['--extension', options.backgroundCompactionExtension]
