@@ -18,6 +18,18 @@ import {
   SelectValue
 } from '@/components/ui/select'
 
+async function searchDeployments(
+  discovery: FoundryDeploymentDiscoveryApi,
+  subscriptionId: string,
+  identity: FoundryIdentitySelection
+) {
+  try {
+    return await discovery.discoverDeployments(subscriptionId, identity)
+  } catch {
+    return { error: 'response' as const }
+  }
+}
+
 export function FoundryDeploymentDiscovery({
   discovery,
   onImport,
@@ -84,29 +96,24 @@ export function FoundryDeploymentDiscovery({
     setDiscovered([])
     setTruncated(false)
     setPage(0)
-    try {
-      const result = await discovery.discoverDeployments(subscriptionId, identity)
-      if ('error' in result) {
-        setError(result.error)
-        return
-      }
-      setDiscovered(result.deployments)
-      setTruncated(result.truncated)
-      setStatus(
-        result.deployments.length
-          ? t('foundry.discovery.results', '{{count}} deployments found.', {
-              count: result.deployments.length
-            })
-          : t(
-              'foundry.discovery.empty',
-              'No supported-endpoint deployments were found in this subscription.'
-            )
-      )
-    } catch {
-      setError('response')
-    } finally {
-      setBusy(false)
+    const result = await searchDeployments(discovery, subscriptionId, identity)
+    setBusy(false)
+    if ('error' in result) {
+      setError(result.error)
+      return
     }
+    setDiscovered(result.deployments)
+    setTruncated(result.truncated)
+    setStatus(
+      result.deployments.length
+        ? t('foundry.discovery.results', '{{count}} deployments found.', {
+            count: result.deployments.length
+          })
+        : t(
+            'foundry.discovery.empty',
+            'No supported-endpoint deployments were found in this subscription.'
+          )
+    )
   }
 
   return (

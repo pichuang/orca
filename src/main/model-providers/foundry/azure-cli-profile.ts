@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type {
   FoundryIdentityOptions,
   FoundryIdentitySelection
@@ -28,18 +29,20 @@ export type FoundryTokenIdentityResolver = (
 ) => Promise<FoundryTokenIdentity>
 
 const accountId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
-const accountSchema = z.array(
-  z.object({
-    id: z.string(),
-    name: z.string().nullish(),
-    tenantId: z.string(),
-    userName: z.string().nullish(),
-    state: z.string(),
-    isDefault: z.boolean().optional()
-  })
+const accountSchema = lazyZodSchema(() =>
+  z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullish(),
+      tenantId: z.string(),
+      userName: z.string().nullish(),
+      state: z.string(),
+      isDefault: z.boolean().optional()
+    })
+  )
 )
-const tenantSchema = z.array(
-  z.object({ tenantId: z.string().optional(), id: z.string().optional() })
+const tenantSchema = lazyZodSchema(() =>
+  z.array(z.object({ tenantId: z.string().optional(), id: z.string().optional() }))
 )
 
 function fingerprint(value: string) {

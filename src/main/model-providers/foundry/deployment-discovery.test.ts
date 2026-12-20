@@ -42,7 +42,7 @@ it.each(['subscription', 'tenant'] as const)(
         args = received
         return JSON.stringify({
           accessToken: 'fixture',
-          expires_on: Math.floor(Date.now() / 1000) + 60
+          expires_on: 4102444800
         })
       }
     )
