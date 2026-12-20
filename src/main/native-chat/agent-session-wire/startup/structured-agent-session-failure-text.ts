@@ -37,6 +37,7 @@ import { FoundryError } from '../../../model-providers/foundry/foundry-error'
 import { FOUNDRY_COPY } from '../../../../shared/host-copy/foundry-host-copy'
 
 const TYPED_START_REFUSALS = [
+  'providerRejected',
   'savedConversationMissing',
   'claudeBackgroundSessionOwned',
   'notSignedIn',
@@ -76,8 +77,20 @@ function namedPreSpawnRefusal(error: unknown): 'codexSystemHomeMissing' | undefi
     : undefined
 }
 
+export function foundryRemovedDiagnosticOf(error: unknown): ProviderDiagnostic | undefined {
+  return findInErrorChain(error, (inner) =>
+    inner instanceof FoundryError && inner.code === 'removed'
+      ? providerDiagnostic(`Microsoft Foundry · ${FOUNDRY_COPY.removed}`, 'person')
+      : undefined
+  )
+}
+
 /** A failed launch preparation shows the host error behind it in Details; named problems keep their own words. */
 export function launchPreparationDiagnosticOf(error: unknown): ProviderDiagnostic | undefined {
+  const removed = foundryRemovedDiagnosticOf(error)
+  if (removed) {
+    return removed
+  }
   const preSpawn = findInErrorChain(error, (inner) =>
     isAgentSessionPreSpawnError(inner) && inner.reason === 'launchPreparationFailed'
       ? inner
@@ -141,12 +154,10 @@ export function providerStartupFailureFact(cause?: unknown): SubmissionRejection
   if (providerOutcomeLost(cause)) {
     return agentSessionFailureFact('hostFault')
   }
-  const removedFoundry = findInErrorChain(cause, (error) =>
-    error instanceof FoundryError && error.code === 'removed' ? error : undefined
-  )
+  const removedFoundry = foundryRemovedDiagnosticOf(cause)
   if (removedFoundry) {
     return agentSessionFailureFact('providerRejected', {
-      detail: providerDiagnostic(`Microsoft Foundry · ${FOUNDRY_COPY.removed}`, 'person')
+      detail: removedFoundry
     })
   }
   cause = startupAcquisitionRefusal(cause) ?? cause

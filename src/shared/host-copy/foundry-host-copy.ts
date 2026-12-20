@@ -32,7 +32,8 @@ export const FOUNDRY_COPY = {
   forbidden:
     'The cause of this 403 is unconfirmed. Check the resource and deployment, then API-key access, then network restrictions.',
   missing: 'Check the resource URL, deployment name and selected API.',
-  removed: 'Check the saved deployment and open a new Pi chat with Pi 1.10 or later.',
+  removed:
+    'The saved deployment is unavailable. Open Settings, choose another deployment, and start a new Pi chat.',
   throttled: 'Check your quota or try again later.',
   dns: 'Check the resource hostname and DNS settings.',
   tls: 'Check the TLS certificate and network settings.',

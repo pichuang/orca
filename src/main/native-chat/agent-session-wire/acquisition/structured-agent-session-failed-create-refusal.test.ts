@@ -10,6 +10,8 @@ import { reportProviderLaunchFailure } from '../../../provider-process/provider-
 import { claudeStreamJsonExitError } from '../../../claude/sdk-transport/claude-stream-json-exit-error'
 import { claudeAcquisitionCleanupError } from '../../../claude/structured/lifecycle/claude-structured-session-close'
 import type { ClaudeStreamJsonConnection } from '../../../claude/claude-stream-json-connection'
+import { FoundryError } from '../../../model-providers/foundry/foundry-error'
+import { launchPreparationFailure } from '../providers/structured-agent-session-adapter-errors'
 
 const wording = { record: null, newSession: false }
 
@@ -86,6 +88,21 @@ describe('failed processless start', () => {
     expect(settled.outcome.details).toEqual({ reason: 'cliMissing' })
     expect(failedAcquisitionRefusal(error, wording)?.refusal.details).toEqual({
       reason: 'cliMissing'
+    })
+  })
+
+  it('names an unavailable Foundry deployment during launch preparation', () => {
+    const error = launchPreparationFailure(new FoundryError('removed'))
+
+    const settled = failedAcquisitionSettlement(error, wording)
+    expect(settled.exitProof).toBe('processless')
+    expect(settled.outcome.details).toEqual({ reason: 'providerRejected' })
+    expect(settled.outcome.message).toContain('saved deployment is unavailable')
+    expect(settled.outcome.message).not.toContain('Send your message to try again')
+    expect(settled.outcome.message).not.toBe('removed')
+
+    expect(failedAcquisitionRefusal(error, wording)?.refusal.details).toEqual({
+      reason: 'providerRejected'
     })
   })
 })
