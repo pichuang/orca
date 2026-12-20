@@ -47,7 +47,14 @@ export function FoundryWireSelect({
         }}
         disabled={disabled}
       >
-        <SelectTrigger id="foundry-wire" size="sm" className="w-full">
+        <SelectTrigger
+          id="foundry-wire"
+          size="sm"
+          className="w-full"
+          aria-describedby={
+            wire === 'openai-chat-completions' ? 'foundry-chat-tools-help' : undefined
+          }
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -58,6 +65,14 @@ export function FoundryWireSelect({
           ))}
         </SelectContent>
       </Select>
+      {wire === 'openai-chat-completions' && (
+        <p id="foundry-chat-tools-help" className="text-settings-detail text-muted-foreground">
+          {t(
+            'foundry.chatToolsHelp',
+            'GPT-6 reasoning models cannot use function tools or Pi tool chats through Chat Completions. Select OpenAI Responses.'
+          )}
+        </p>
+      )}
     </div>
   )
 }

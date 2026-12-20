@@ -136,13 +136,21 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
         if (release.status === 'tooOld') {
           throw new Error(`pi at ${command} does not run structured chats`)
         }
+        let foundryLaunch: Awaited<ReturnType<typeof foundryExtension>>
+        try {
+          foundryLaunch = await foundryExtension(foundry, release)
+        } catch {
+          console.error(
+            'Microsoft Foundry extension could not be prepared; Foundry models will not be listed until fixed.'
+          )
+        }
         const launch = buildPiRpcLaunch({
           command,
           prefixArgs,
           cwd,
           ...piRpcSessionlessEnvironment(env),
           fullAccess: true,
-          foundry: await foundryExtension(foundry, release).catch(() => undefined),
+          foundry: foundryLaunch,
           tools: piSessionlessToolLimit(release, prefixArgs)
         })
         const success = await runAgentModelCatalogSession(

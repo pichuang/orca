@@ -8,6 +8,7 @@ import {
 // English pieces for the session option pickers; desktop translates each one, mobile shows them as is.
 export const NATIVE_CHAT_SESSION_OPTION_COPY = {
   model: 'Model',
+  foundryUnavailable: 'Microsoft Foundry · unavailable deployment',
   effort: 'Effort',
   fastMode: 'Fast mode',
   speed: 'Speed',
@@ -118,6 +119,14 @@ export function nativeChatSessionChoiceLabel(
   say: NativeChatSessionOptionSay,
   optionId?: string
 ): string {
+  if (
+    choice.value.startsWith('orca-foundry/') &&
+    (choice.label.startsWith('Orca Foundry ') ||
+      choice.label.startsWith('orca-foundry/') ||
+      choice.label === 'Microsoft Foundry · unavailable deployment')
+  ) {
+    return say('foundryUnavailable')
+  }
   // `default` is only Standard inside a speed choice; other selects may use the value.
   if (optionId === 'serviceTier' && choice.value === 'default') {
     return say('standard')

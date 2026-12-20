@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import type { FoundryIdentitySelection } from '../../../../../../shared/model-providers/foundry-connection'
 import type {
   FoundryDiscoveredDeployment,
   FoundryDeploymentDiscoveryApi,
@@ -18,20 +17,27 @@ import {
   SelectValue
 } from '@/components/ui/select'
 
+async function searchDeployments(discovery: FoundryDeploymentDiscoveryApi, subscriptionId: string) {
+  try {
+    return await discovery.discoverDeployments(subscriptionId)
+  } catch {
+    return { error: 'response' as const }
+  }
+}
+
 export function FoundryDeploymentDiscovery({
   discovery,
-  onImport,
-  identity
+  onImport
 }: {
   discovery: FoundryDeploymentDiscoveryApi
   onImport: (deployment: FoundryDiscoveredDeployment) => void
-  identity: FoundryIdentitySelection
 }) {
   const t = useTranslate()
   const [subscriptions, setSubscriptions] = useState<FoundrySubscription[]>([])
   const [subscriptionId, setSubscriptionId] = useState('')
   const [subscriptionsTruncated, setSubscriptionsTruncated] = useState(false)
-  const [subscriptionsLoading, setSubscriptionsLoading] = useState(true)
+  const [subscriptionsLoading, setSubscriptionsLoading] = useState(false)
+  const [subscriptionsLoaded, setSubscriptionsLoaded] = useState(false)
   const [discovered, setDiscovered] = useState<FoundryDiscoveredDeployment[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<FoundryDiscoveryFailure>()
@@ -41,35 +47,34 @@ export function FoundryDeploymentDiscovery({
   const pageSize = 10
   const pageCount = Math.max(1, Math.ceil(discovered.length / pageSize))
 
-  useEffect(() => {
-    let active = true
+  function loadSubscriptions(refresh = false) {
+    if ((!refresh && subscriptionsLoaded) || subscriptionsLoading) {
+      return
+    }
     setSubscriptionsLoading(true)
+    setError(undefined)
     void discovery
-      .listSubscriptions()
+      .listSubscriptions(refresh)
       .then((result) => {
-        if (!active) {
-          return
-        }
         if ('error' in result) {
           setError(result.error)
-          return
+        } else {
+          setSubscriptions(result.subscriptions)
+          setSubscriptionId(result.selectedId ?? '')
+          setSubscriptionsTruncated(result.truncated)
+          setSubscriptionsLoaded(true)
         }
-        setSubscriptions(result.subscriptions)
-        setSubscriptionId(result.selectedId ?? '')
-        setSubscriptionsTruncated(result.truncated)
       })
       .catch(() => {
-        if (active) {
-          setError('response')
-        }
+        setError('response')
       })
       .finally(() => {
-        if (active) {
-          setSubscriptionsLoading(false)
-        }
+        setSubscriptionsLoading(false)
       })
+  }
+
+  useEffect(() => {
     return () => {
-      active = false
       void discovery.cancel()
     }
   }, [discovery])
@@ -84,29 +89,24 @@ export function FoundryDeploymentDiscovery({
     setDiscovered([])
     setTruncated(false)
     setPage(0)
-    try {
-      const result = await discovery.discoverDeployments(subscriptionId, identity)
-      if ('error' in result) {
-        setError(result.error)
-        return
-      }
-      setDiscovered(result.deployments)
-      setTruncated(result.truncated)
-      setStatus(
-        result.deployments.length
-          ? t('foundry.discovery.results', '{{count}} deployments found.', {
-              count: result.deployments.length
-            })
-          : t(
-              'foundry.discovery.empty',
-              'No supported-endpoint deployments were found in this subscription.'
-            )
-      )
-    } catch {
-      setError('response')
-    } finally {
-      setBusy(false)
+    const result = await searchDeployments(discovery, subscriptionId)
+    setBusy(false)
+    if ('error' in result) {
+      setError(result.error)
+      return
     }
+    setDiscovered(result.deployments)
+    setTruncated(result.truncated)
+    setStatus(
+      result.deployments.length
+        ? t('foundry.discovery.results', '{{count}} deployments found.', {
+            count: result.deployments.length
+          })
+        : t(
+            'foundry.discovery.empty',
+            'No supported-endpoint deployments were found in this subscription.'
+          )
+    )
   }
 
   return (
@@ -118,7 +118,7 @@ export function FoundryDeploymentDiscovery({
         <p className="text-settings-detail text-muted-foreground">
           {t(
             'foundry.discovery.help',
-            'Choose a subscription, then search it explicitly. Reads deployment metadata with Azure CLI; the inference API key is never sent to Azure Resource Manager.'
+            'Load subscriptions, choose one, then search it explicitly. Reads deployment metadata with Azure CLI; the inference API key is never sent to Azure Resource Manager.'
           )}
         </p>
       </div>
@@ -130,6 +130,9 @@ export function FoundryDeploymentDiscovery({
           <Select
             value={subscriptionId}
             onValueChange={(value) => {
+              if (!value) {
+                return
+              }
               setSubscriptionId(value)
               setDiscovered([])
               setTruncated(false)
@@ -137,14 +140,21 @@ export function FoundryDeploymentDiscovery({
               setStatus('')
               setError(undefined)
             }}
-            disabled={busy || subscriptionsLoading || !subscriptions.length}
+            onOpenChange={(open) => {
+              if (open) {
+                void loadSubscriptions()
+              }
+            }}
+            disabled={busy || subscriptionsLoading || !subscriptionsLoaded || !subscriptions.length}
           >
             <SelectTrigger id="foundry-subscription" size="sm" className="w-full">
               <SelectValue
                 placeholder={
                   subscriptionsLoading
                     ? t('foundry.discovery.loadingSubscriptions', 'Loading subscriptions…')
-                    : t('foundry.discovery.noSubscription', 'No enabled subscription found')
+                    : subscriptionsLoaded
+                      ? t('foundry.discovery.noSubscription', 'No enabled subscription found')
+                      : t('foundry.discovery.loadFirst', 'Load subscriptions to begin')
                 }
               />
             </SelectTrigger>
@@ -162,7 +172,20 @@ export function FoundryDeploymentDiscovery({
           type="button"
           size="sm"
           variant="secondary"
-          disabled={!subscriptionId || busy || subscriptionsLoading}
+          disabled={busy || subscriptionsLoading}
+          onClick={() => loadSubscriptions(subscriptionsLoaded)}
+        >
+          {subscriptionsLoading
+            ? t('foundry.discovery.loadingSubscriptions', 'Loading subscriptions…')
+            : subscriptionsLoaded
+              ? t('foundry.discovery.refreshSubscriptions', 'Refresh subscriptions')
+              : t('foundry.discovery.loadSubscriptions', 'Load subscriptions')}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={!subscriptionId || busy || subscriptionsLoading || !subscriptionsLoaded}
           onClick={() => void search()}
         >
           {busy

@@ -10,13 +10,23 @@ import {
   DEPLOYMENT_PAGE_LIMIT,
   readArmPages
 } from './foundry-arm-rest'
-import { getFoundryArmToken, listFoundrySubscriptions } from './foundry-discovery-azure-cli'
+import {
+  getFoundryArmToken,
+  listFoundrySubscriptions as readFoundrySubscriptions
+} from './foundry-discovery-azure-cli'
 import { FoundryDiscoveryError } from './foundry-discovery-error'
-import { resolveFoundryTokenIdentity } from './azure-cli-profile'
-import { foundryIdentitySchema } from './entra-auth-schema'
+import {
+  invalidateFoundryIdentityCache,
+  resolveFoundrySubscriptionIdentity
+} from './azure-cli-profile'
 import { FoundryError } from './foundry-error'
 
-export { FoundryDiscoveryError, listFoundrySubscriptions }
+export { FoundryDiscoveryError }
+
+export async function listFoundrySubscriptions(signal: AbortSignal, _refresh = false) {
+  invalidateFoundryIdentityCache()
+  return readFoundrySubscriptions(signal)
+}
 
 const accountSchema = lazyZodSchema(() =>
   z.object({
@@ -24,6 +34,7 @@ const accountSchema = lazyZodSchema(() =>
     name: z.string().min(1).max(256),
     properties: z.object({
       endpoint: z.string().url(),
+      endpoints: z.record(z.string(), z.string()).optional(),
       disableLocalAuth: z.boolean().optional()
     })
   })
@@ -91,12 +102,16 @@ function supportedEndpoint(value: string): string | null {
   }
 }
 
-function parseAccount(value: unknown, subscriptionId: string) {
+export function parseFoundryAccount(value: unknown, subscriptionId: string) {
   const result = accountSchema.safeParse(value)
   if (!result.success) {
     throw new FoundryDiscoveryError('response')
   }
-  const endpoint = supportedEndpoint(result.data.properties.endpoint)
+  const endpoint =
+    supportedEndpoint(result.data.properties.endpoint) ??
+    (result.data.properties.endpoints?.['AI Foundry API']
+      ? supportedEndpoint(result.data.properties.endpoints['AI Foundry API'])
+      : null)
   if (!endpoint) {
     return null
   }
@@ -110,7 +125,7 @@ function parseAccount(value: unknown, subscriptionId: string) {
 
 function parseDeployment(
   value: unknown,
-  account: NonNullable<ReturnType<typeof parseAccount>>
+  account: NonNullable<ReturnType<typeof parseFoundryAccount>>
 ): FoundryDiscoveredDeployment {
   const result = deploymentSchema.safeParse(value)
   if (!result.success) {
@@ -137,7 +152,7 @@ function parseDeployment(
   }
 }
 
-export async function discoverFoundryDeployments(rawSubscriptionId: string, rawIdentity: unknown, signal: AbortSignal) {
+export async function discoverFoundryDeployments(rawSubscriptionId: string, signal: AbortSignal) {
   const subscriptionId = z.uuid().safeParse(rawSubscriptionId)
   if (!subscriptionId.success) {
     throw new FoundryDiscoveryError('subscription')
@@ -150,16 +165,18 @@ export async function discoverFoundryDeployments(rawSubscriptionId: string, rawI
   ) {
     throw new FoundryDiscoveryError('subscription')
   }
-  const selection = foundryIdentitySchema.safeParse(rawIdentity)
-  if (!selection.success) {
-    throw new FoundryDiscoveryError('entra-token')
-  }
   let identity
   try {
-    identity = await resolveFoundryTokenIdentity(selection.data, signal)
+    identity = await resolveFoundrySubscriptionIdentity(subscriptionId.data, signal)
   } catch (error) {
-    if (error instanceof FoundryError && (error.code === 'entra-cli' || error.code === 'entra-login')) {
+    if (
+      error instanceof FoundryError &&
+      (error.code === 'entra-cli' || error.code === 'entra-login')
+    ) {
       throw new FoundryDiscoveryError(error.code)
+    }
+    if (error instanceof FoundryError && error.code === 'entra-identity') {
+      throw new FoundryDiscoveryError('subscription')
     }
     throw new FoundryDiscoveryError('entra-token')
   }
@@ -172,7 +189,7 @@ export async function discoverFoundryDeployments(rawSubscriptionId: string, rawI
     ACCOUNT_LIMIT,
     token,
     signal,
-    (value) => parseAccount(value, subscriptionId.data)
+    (value) => parseFoundryAccount(value, subscriptionId.data)
   )
   const deployments: FoundryDiscoveredDeployment[] = []
   let truncated = accounts.truncated

@@ -103,6 +103,10 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'foundry.error.badRequest',
       'Foundry rejected the request. Check the input and model options.'
     ),
+    'chat-tools-reasoning': t(
+      'foundry.error.chatToolsReasoning',
+      'This GPT-6 reasoning deployment cannot use function tools or tool chats through Chat Completions. Select OpenAI Responses in Settings and start a new Pi chat.'
+    ),
     'content-filter': t(
       'foundry.error.contentFilter',
       'Foundry blocked the request under its content policy.'

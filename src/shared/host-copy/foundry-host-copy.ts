@@ -32,7 +32,8 @@ export const FOUNDRY_COPY = {
   forbidden:
     'The cause of this 403 is unconfirmed. Check the resource and deployment, then API-key access, then network restrictions.',
   missing: 'Check the resource URL, deployment name and selected API.',
-  removed: 'Check the saved deployment and open a new Pi chat with Pi 1.10 or later.',
+  removed:
+    'The saved deployment is unavailable. Open Settings, choose another deployment, and start a new Pi chat.',
   throttled: 'Check your quota or try again later.',
   dns: 'Check the resource hostname and DNS settings.',
   tls: 'Check the TLS certificate and network settings.',
@@ -43,6 +44,8 @@ export const FOUNDRY_COPY = {
     'Foundry could not process the request. Check service health and usage before trying again.',
   interrupted: 'The response was interrupted. Check usage before trying again.',
   'bad-request': 'Foundry rejected the request. Check the input and model options.',
+  'chat-tools-reasoning':
+    'This GPT-6 reasoning deployment cannot use function tools or tool chats through Chat Completions. Select OpenAI Responses in Settings and start a new Pi chat.',
   'content-filter': 'Foundry blocked the request under its content policy.',
   'context-length': 'The request exceeds the context window.',
   incomplete: 'The deployment responded, but did not complete the request.',

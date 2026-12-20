@@ -28,6 +28,7 @@ import type { PiRpcSession } from './rpc-session'
 
 export class PiRpcSessionStartup {
   commands?: AgentSessionSlashCommand[]
+  private foundryId?: string
   /** Continue capture only from a claim reconciled to Pi's current leaf. */
   historyAnchor?: PiHistoryAnchor
 
@@ -49,6 +50,7 @@ export class PiRpcSessionStartup {
     launch: PiRpcResolvedLaunch,
     signal: AbortSignal
   ): Promise<StructuredAgentSessionProviderOpenResult> {
+    this.foundryId = this.reattachSession ? this.reattachSession.foundryId : launch.foundry?.id
     if (this.reattachSession?.relayed?.reattached) {
       return reattachKeptPiSession(this.reattachSession, this.deps, launch, signal, {
         setState: this.setState,
@@ -168,7 +170,7 @@ export class PiRpcSessionStartup {
     beforeStateRead: () => void
   ): Promise<AgentSessionOptionsResult | undefined> {
     try {
-      return await readPiRpcSessionOptions(this.connection, beforeStateRead)
+      return await readPiRpcSessionOptions(this.connection, beforeStateRead, this.foundryId)
     } catch (error) {
       this.warn('Pi options could not be read', 'pi-options', error)
       return undefined

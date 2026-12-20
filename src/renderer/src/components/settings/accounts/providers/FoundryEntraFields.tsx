@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type {
   FoundryApi,
   FoundryFailure,
+  FoundryIdentityOptionsResult,
   FoundryIdentityOptions,
   FoundryIdentitySelection,
   FoundryTokenScope
@@ -9,6 +10,7 @@ import type {
 import { FOUNDRY_TOKEN_SCOPES } from '../../../../../../shared/model-providers/foundry-connection'
 import { useTranslate } from '@/i18n/use-translate'
 import { Label } from '@/components/ui/label'
+import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -17,6 +19,16 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { foundryError } from './foundry-error'
+
+async function refreshFoundryProfile(
+  api: FoundryApi
+): Promise<FoundryIdentityOptionsResult | undefined> {
+  try {
+    return await api.listIdentities(true)
+  } catch {
+    return undefined
+  }
+}
 
 type Props = {
   api: FoundryApi
@@ -46,6 +58,8 @@ export function FoundryEntraFields({
   const t = useTranslate()
   const [identityOptions, setIdentityOptions] = useState<FoundryIdentityOptions>()
   const [profileError, setProfileError] = useState<FoundryFailure>()
+  const [profileRefreshing, setProfileRefreshing] = useState(false)
+  const [profileRefreshed, setProfileRefreshed] = useState(false)
 
   useEffect(() => {
     if (identityKind === 'default') {
@@ -78,6 +92,22 @@ export function FoundryEntraFields({
       active = false
     }
   }, [api, identityKind])
+
+  async function refreshProfile() {
+    setProfileRefreshing(true)
+    setProfileError(undefined)
+    setProfileRefreshed(false)
+    const result = await refreshFoundryProfile(api)
+    if (!result) {
+      setProfileError('entra-token')
+    } else if ('error' in result) {
+      setProfileError(result.error)
+    } else {
+      setIdentityOptions(result.identities)
+      setProfileRefreshed(true)
+    }
+    setProfileRefreshing(false)
+  }
 
   const choices =
     identityKind === 'subscription' ? identityOptions?.subscriptions : identityOptions?.tenants
@@ -169,6 +199,24 @@ export function FoundryEntraFields({
           'Subscription selection uses its profile account. Tenant-only uses the Azure CLI default account.'
         )}
       </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={disabled || profileRefreshing}
+          onClick={() => void refreshProfile()}
+        >
+          {profileRefreshing
+            ? t('foundry.identityRefreshing', 'Refreshing Azure CLI profile…')
+            : t('foundry.identityRefresh', 'Refresh Azure CLI profile')}
+        </Button>
+        {profileRefreshed && (
+          <span role="status" className="text-settings-detail text-muted-foreground">
+            {t('foundry.identityRefreshed', 'Azure CLI profile refreshed.')}
+          </span>
+        )}
+      </div>
       <div className="space-y-1">
         <Label htmlFor="foundry-scope">{t('foundry.scope', 'Token scope')}</Label>
         <Select

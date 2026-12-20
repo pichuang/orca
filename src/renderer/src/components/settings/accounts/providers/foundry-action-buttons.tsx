@@ -14,7 +14,10 @@ type Props = {
   state?: FoundryState
   confirm: boolean
   setConfirm(value: boolean): void
+  cancelConfirm(): void
   probe: MutableRefObject<string | null>
+  removeButtonRef: MutableRefObject<HTMLButtonElement | null>
+  saveButtonRef: MutableRefObject<HTMLButtonElement | null>
   run(action: FoundryAction): void
   t: Translate
 }
@@ -25,7 +28,10 @@ export function FoundryActionButtons({
   state,
   confirm,
   setConfirm,
+  cancelConfirm,
   probe,
+  removeButtonRef,
+  saveButtonRef,
   run,
   t
 }: Props) {
@@ -33,7 +39,6 @@ export function FoundryActionButtons({
     <>
       <Button
         type="button"
-        ref={(button) => button?.focus({ preventScroll: true })}
         variant="destructive"
         size="sm"
         onClick={(event) => {
@@ -43,13 +48,19 @@ export function FoundryActionButtons({
       >
         {t('foundry.confirm', 'Remove connection')}
       </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setConfirm(false)}>
+      <Button
+        type="button"
+        ref={(button) => button?.focus({ preventScroll: true })}
+        variant="ghost"
+        size="sm"
+        onClick={cancelConfirm}
+      >
         {t('foundry.cancel', 'Cancel')}
       </Button>
     </>
   ) : (
     <>
-      <Button key="save" type="submit" size="sm" disabled={!state || !!busy}>
+      <Button ref={saveButtonRef} key="save" type="submit" size="sm" disabled={!state || !!busy}>
         {t('foundry.save', 'Save')}
       </Button>
       {busy === 'test' || busy === 'check' ? (
@@ -92,6 +103,7 @@ export function FoundryActionButtons({
       {state?.connection && (
         <Button
           type="button"
+          ref={removeButtonRef}
           variant="ghost"
           size="sm"
           disabled={!!busy}

@@ -1,5 +1,14 @@
-import { expect, it } from 'vitest'
-import { buildFoundryIdentityOptions, parseAzureCliAccounts } from './azure-cli-profile'
+import { afterEach, expect, it } from 'vitest'
+import {
+  buildFoundryIdentityOptions,
+  invalidateFoundryIdentityCache,
+  parseAzureCliAccounts,
+  resolveFoundryTokenIdentity
+} from './azure-cli-profile'
+
+afterEach(() => {
+  invalidateFoundryIdentityCache()
+})
 
 it('keeps Azure subscription and tenant identifiers out of identity choices', () => {
   const subscriptionId = '95e8a482-693e-42a8-9034-d9ec8f501287'
@@ -57,4 +66,28 @@ it('omits ambiguous same-subscription accounts and can offer tenant-only profile
   expect(buildFoundryIdentityOptions(accounts).subscriptions).toEqual([])
   expect(buildFoundryIdentityOptions([], [tenantId]).tenants).toHaveLength(1)
   expect(JSON.stringify(buildFoundryIdentityOptions([], [tenantId]))).not.toContain(tenantId)
+})
+
+it('reuses and explicitly refreshes the default Azure CLI identity', async () => {
+  const account = JSON.stringify({
+    id: '95e8a482-693e-42a8-9034-d9ec8f501287',
+    name: 'Development',
+    tenantId: 'd83c8ad5-3408-4e31-b996-b4037139c39b',
+    userName: 'dev@example.invalid',
+    state: 'Enabled'
+  })
+  let calls = 0
+  const runner = async () => {
+    calls += 1
+    return account
+  }
+  const signal = new AbortController().signal
+
+  await resolveFoundryTokenIdentity(undefined, signal, runner)
+  await resolveFoundryTokenIdentity(undefined, signal, runner)
+  expect(calls).toBe(1)
+
+  invalidateFoundryIdentityCache()
+  await resolveFoundryTokenIdentity(undefined, signal, runner)
+  expect(calls).toBe(2)
 })

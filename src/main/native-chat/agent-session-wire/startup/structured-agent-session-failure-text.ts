@@ -33,8 +33,11 @@ import { findInErrorChain } from '../../../provider-process/provider-error-chain
 import { argumentProblemOf } from '../../agent-launch/structured-agent-arguments-error'
 import { agentCliInstallationProblemOf } from '../../agent-launch/agent-cli-installation-error'
 import { agentCliInstallationFacts } from '../../../../shared/agent-launch/catalog/agent-cli-installation-problem'
+import { FoundryError } from '../../../model-providers/foundry/foundry-error'
+import { FOUNDRY_COPY } from '../../../../shared/host-copy/foundry-host-copy'
 
 const TYPED_START_REFUSALS = [
+  'providerRejected',
   'savedConversationMissing',
   'claudeBackgroundSessionOwned',
   'notSignedIn',
@@ -74,8 +77,20 @@ function namedPreSpawnRefusal(error: unknown): 'codexSystemHomeMissing' | undefi
     : undefined
 }
 
+export function foundryRemovedDiagnosticOf(error: unknown): ProviderDiagnostic | undefined {
+  return findInErrorChain(error, (inner) =>
+    inner instanceof FoundryError && inner.code === 'removed'
+      ? providerDiagnostic(`Microsoft Foundry · ${FOUNDRY_COPY.removed}`, 'person')
+      : undefined
+  )
+}
+
 /** A failed launch preparation shows the host error behind it in Details; named problems keep their own words. */
 export function launchPreparationDiagnosticOf(error: unknown): ProviderDiagnostic | undefined {
+  const removed = foundryRemovedDiagnosticOf(error)
+  if (removed) {
+    return removed
+  }
   const preSpawn = findInErrorChain(error, (inner) =>
     isAgentSessionPreSpawnError(inner) && inner.reason === 'launchPreparationFailed'
       ? inner
@@ -138,6 +153,12 @@ export function startupAcquisitionRefusal(
 export function providerStartupFailureFact(cause?: unknown): SubmissionRejectionFact {
   if (providerOutcomeLost(cause)) {
     return agentSessionFailureFact('hostFault')
+  }
+  const removedFoundry = foundryRemovedDiagnosticOf(cause)
+  if (removedFoundry) {
+    return agentSessionFailureFact('providerRejected', {
+      detail: removedFoundry
+    })
   }
   cause = startupAcquisitionRefusal(cause) ?? cause
   const installation = agentCliInstallationProblemOf(cause)

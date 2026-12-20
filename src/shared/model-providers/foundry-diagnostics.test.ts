@@ -36,6 +36,18 @@ describe('classifyFoundryResponse', () => {
       'forbidden'
     )
   })
+
+  it('only identifies Chat Completions tool restrictions from the explicit service error', () => {
+    const message =
+      "Function tools with reasoning_effort are not supported for example in /v1/chat/completions. Use /v1/responses or set reasoning_effort to 'none'."
+    expect(classifyFoundryResponse(400, { error: { message } }, 'entra')).toBe(
+      'chat-tools-reasoning'
+    )
+    expect(
+      classifyFoundryResponse(400, { error: { message: 'Tools are not supported' } }, 'entra')
+    ).toBe('bad-request')
+    expect(classifyFoundryResponse(403, { error: { message } }, 'entra')).toBe('entra-forbidden')
+  })
 })
 
 describe('Foundry response metadata validation', () => {

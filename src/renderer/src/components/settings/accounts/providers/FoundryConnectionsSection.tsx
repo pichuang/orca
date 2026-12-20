@@ -53,7 +53,17 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [status, setStatus] = useState('')
   const [confirm, setConfirm] = useState(false)
   const probe = useRef<string | null>(null)
+  const focusSaveAfterRemove = useRef(false)
+  const removeButtonRef = useRef<HTMLButtonElement>(null)
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
 
+  useEffect(() => {
+    if (busy || !focusSaveAfterRemove.current) {
+      return
+    }
+    focusSaveAfterRemove.current = false
+    saveButtonRef.current?.focus({ preventScroll: true })
+  }, [busy])
   function populate(next: FoundryState) {
     setState(next)
     setEndpoint(next.connection?.endpoint ?? '')
@@ -107,11 +117,21 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     setConfirm(false)
   }
 
+  function cancelRemoveConfirmation() {
+    setConfirm(false)
+    requestAnimationFrame(() => removeButtonRef.current?.focus({ preventScroll: true }))
+  }
+
   async function run(action: FoundryAction) {
     if (!state || !api || busy) {
       return
     }
-    if (action !== 'remove' && auth === 'entra' && identityKind !== 'default' && !identityReference) {
+    if (
+      action !== 'remove' &&
+      auth === 'entra' &&
+      identityKind !== 'default' &&
+      !identityReference
+    ) {
       setDiagnostic({ stage: 'configuration', failure: 'entra-identity' })
       return
     }
@@ -143,8 +163,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       return
     }
     probe.current = null
-    setBusy(null)
     if (!result || 'error' in result) {
+      setBusy(null)
       setDiagnostic(
         result && 'error' in result
           ? (result.diagnostic ?? { stage: 'configuration', failure: result.error })
@@ -175,7 +195,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
             ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
             : t('foundry.removed', 'Deployment removed. Open a new chat to select another model.')
       )
+      focusSaveAfterRemove.current = action === 'remove'
     }
+    setBusy(null)
   }
 
   return (
@@ -203,13 +225,27 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
         <form
           noValidate
           className="space-y-3 pb-4 text-foreground"
+          onKeyDown={(event) => {
+            if (confirm && event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              cancelRemoveConfirmation()
+            }
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             void run('save')
           }}
-          onChange={clearFeedback}
+          onChange={(event) => {
+            if (event.nativeEvent.isTrusted) {
+              clearFeedback()
+            }
+          }}
         >
           <fieldset className="space-y-3" disabled={!state || !!busy}>
+            <legend className="sr-only">
+              {t('foundry.connectionDetails', 'Microsoft Foundry connection details')}
+            </legend>
             <div className="space-y-1">
               <Label htmlFor="foundry-url">{t('foundry.endpoint', 'Resource URL')}</Label>
               <Input
@@ -218,6 +254,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 autoComplete="off"
                 spellCheck={false}
                 value={endpoint}
+                required
                 onChange={(event) => setEndpoint(event.target.value)}
                 placeholder={foundryEndpointPlaceholder(wire, t)}
                 aria-invalid={error === 'endpoint'}
@@ -230,6 +267,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 id="foundry-model"
                 spellCheck={false}
                 value={deployment}
+                required
                 onChange={(event) => setDeployment(event.target.value)}
                 aria-invalid={error === 'deployment'}
                 aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}
@@ -286,6 +324,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                   type="password"
                   autoComplete="new-password"
                   value={apiKey}
+                  required={!state?.connection?.auth}
                   onChange={(event) => setKey(event.target.value)}
                   placeholder={
                     state?.connection?.auth.kind === 'api-key'
@@ -303,7 +342,6 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
           {api.discovery && (
             <FoundryDeploymentDiscovery
               discovery={api.discovery}
-              identity={identityKind === 'default' ? { kind: 'default' } : { kind: identityKind, reference: identityReference }}
               onImport={(item) => {
                 setEndpoint(item.endpoint)
                 setDeployment(item.deployment)
@@ -328,7 +366,10 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
               state={state}
               confirm={confirm}
               setConfirm={setConfirm}
+              cancelConfirm={cancelRemoveConfirmation}
               probe={probe}
+              removeButtonRef={removeButtonRef}
+              saveButtonRef={saveButtonRef}
               run={run}
               t={t}
             />

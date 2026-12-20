@@ -8,13 +8,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function errorFields(body: unknown) {
   if (!isRecord(body)) {
-    return { code: '', message: '' }
+    return { code: '', type: '', message: '' }
   }
   const error = isRecord(body.error) ? body.error : body
   const code =
     typeof error.code === 'string' ? error.code : typeof error.type === 'string' ? error.type : ''
   return {
     code: code.toLowerCase().replace(/[_-]/g, ''),
+    type: typeof error.type === 'string' ? error.type.toLowerCase().replace(/[_-]/g, '') : '',
     message: typeof error.message === 'string' ? error.message : ''
   }
 }
@@ -31,7 +32,7 @@ export function classifyFoundryResponse(
   body: unknown,
   auth: AuthKind
 ): FoundryFailure {
-  const { code, message } = errorFields(body)
+  const { code, type, message } = errorFields(body)
   const disabledLocalAuth =
     localAuthDisabledCodes.has(code) ||
     /\blocal authentication is disabled\b|\bapi[- ]key authentication is disabled\b/i.test(message)
@@ -62,8 +63,15 @@ export function classifyFoundryResponse(
 
   if (status === 400) {
     if (
+      /^function tools with reasoning_effort are not supported for .+ in \/v1\/chat\/completions\b/i.test(
+        message
+      )
+    ) {
+      return 'chat-tools-reasoning'
+    }
+    if (
       code === 'contextlengthexceeded' ||
-      (code === 'invalidrequesterror' && /^prompt is too long\b/i.test(message))
+      (type === 'invalidrequesterror' && /^prompt is too long\b/i.test(message))
     ) {
       return 'context-length'
     }

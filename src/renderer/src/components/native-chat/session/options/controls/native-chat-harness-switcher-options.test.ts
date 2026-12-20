@@ -203,6 +203,118 @@ describe('buildHarnessSwitcherChatEntries', () => {
     expect(models[0]?.efforts).toEqual([{ value: 'high', label: 'high' }])
     expect(models[1]?.label).toBe('GPT-6.3 Astra')
   })
+
+  it('keeps only the Foundry deployment bound to the running Pi chat', () => {
+    const stalePiEntry: AgentPickerEntry = {
+      agent: 'pi',
+      label: 'Pi',
+      rows: [],
+      surfaces: ['chat'],
+      defaultSurface: 'chat',
+      terminal: {},
+      structured: {},
+      catalog: {
+        origin: 'probe',
+        fetchedAt: 100,
+        models: [
+          {
+            id: 'orca-foundry/deployment-a',
+            label: 'Microsoft Foundry · deployment-a',
+            isDefault: false,
+            efforts: []
+          },
+          {
+            id: 'orca-foundry/deployment-b',
+            label: 'Microsoft Foundry · deployment-b',
+            isDefault: false,
+            efforts: []
+          },
+          {
+            id: 'anthropic/sonnet',
+            label: 'Sonnet',
+            isDefault: false,
+            efforts: []
+          }
+        ]
+      },
+      catalogRead: 'settled'
+    }
+    const livePiModel: SessionOptionDescriptor = {
+      id: 'model',
+      category: 'model',
+      label: 'Model',
+      transport: 'agent-session',
+      settable: true,
+      valueSource: 'reported',
+      kind: {
+        type: 'select',
+        currentValue: 'orca-foundry/deployment-a',
+        choices: [
+          { value: 'orca-foundry/deployment-a', label: 'Microsoft Foundry · deployment-a' },
+          { value: 'orca-foundry/deployment-b', label: 'Microsoft Foundry · deployment-b' }
+        ]
+      }
+    }
+
+    const [active] = buildHarnessSwitcherChatEntries(
+      [stalePiEntry],
+      'pi',
+      'pi',
+      undefined,
+      livePiModel
+    )
+    expect(agentPickerModels(active!, 'chat').map((model) => model.id)).toEqual([
+      'orca-foundry/deployment-a',
+      'anthropic/sonnet'
+    ])
+
+    const switchedModel: SessionOptionDescriptor = {
+      ...livePiModel,
+      kind: {
+        type: 'select',
+        currentValue: 'anthropic/sonnet',
+        choices: [
+          { value: 'orca-foundry/deployment-a', label: 'Microsoft Foundry · deployment-a' },
+          { value: 'anthropic/sonnet', label: 'Sonnet' }
+        ]
+      }
+    }
+    const [switched] = buildHarnessSwitcherChatEntries(
+      [stalePiEntry],
+      'pi',
+      'pi',
+      undefined,
+      switchedModel
+    )
+    expect(agentPickerModels(switched!, 'chat').map((model) => model.id)).toEqual([
+      'orca-foundry/deployment-a',
+      'anthropic/sonnet'
+    ])
+  })
+
+  it('names an unavailable restarted Foundry chat without exposing an internal id', () => {
+    const livePiModel: SessionOptionDescriptor = {
+      id: 'model',
+      category: 'model',
+      label: 'Model',
+      transport: 'agent-session',
+      settable: true,
+      valueSource: 'reported',
+      kind: {
+        type: 'select',
+        currentValue: 'orca-foundry/old-id',
+        choices: [
+          { value: 'orca-foundry/old-id', label: 'Orca Foundry old-id' },
+          { value: 'orca-foundry/current-id', label: 'Microsoft Foundry · current-deployment' }
+        ]
+      }
+    }
+    const [active] = buildHarnessSwitcherChatEntries([], 'pi', 'pi', undefined, livePiModel)
+    const foundry = agentPickerModels(active!, 'chat').find((model) =>
+      model.id.startsWith('orca-foundry/')
+    )
+    expect(foundry?.label).toBe('Microsoft Foundry · unavailable deployment')
+  })
 })
 
 describe('liveHarnessPick', () => {
