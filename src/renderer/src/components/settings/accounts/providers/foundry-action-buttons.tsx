@@ -33,7 +33,6 @@ export function FoundryActionButtons({
     <>
       <Button
         type="button"
-        ref={(button) => button?.focus({ preventScroll: true })}
         variant="destructive"
         size="sm"
         onClick={(event) => {
@@ -43,7 +42,13 @@ export function FoundryActionButtons({
       >
         {t('foundry.confirm', 'Remove connection')}
       </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setConfirm(false)}>
+      <Button
+        type="button"
+        ref={(button) => button?.focus({ preventScroll: true })}
+        variant="ghost"
+        size="sm"
+        onClick={() => setConfirm(false)}
+      >
         {t('foundry.cancel', 'Cancel')}
       </Button>
     </>

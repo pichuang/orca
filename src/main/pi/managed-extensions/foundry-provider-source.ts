@@ -14,19 +14,29 @@ import { writePiExtensionFile } from '../rpc/launch/pi-extension-file'
 
 export const FOUNDRY_REQUEST = 'orca-foundry-inference-v1'
 
-const SOURCE = `export default async function(pi) {
+export const FOUNDRY_PROVIDER_SOURCE = `export default async function(pi) {
   const config = process.env.ORCA_PI_FOUNDRY
   if (!config) return
   const { id, deployment, wire } = JSON.parse(config)
   const responses = wire === 'openai-responses'
   const anthropic = wire === 'anthropic-messages'
-  const [ai, adapter] = await Promise.all([
-    import('@earendil-works/pi-ai'),
-    anthropic ? import('@earendil-works/pi-ai/api/anthropic-messages')
-      : responses ? import('@earendil-works/pi-ai/api/openai-responses')
-        : import('@earendil-works/pi-ai/api/openai-completions')
-  ]).catch(() => [])
-  if (!adapter?.streamSimple || !ai?.createAssistantMessageEventStream) return
+  let ai
+  let compat
+  try {
+    [ai, compat] = await Promise.all([
+      import('@earendil-works/pi-ai'),
+      import('@earendil-works/pi-ai/compat')
+    ])
+  } catch (error) {
+    throw new Error('Microsoft Foundry could not load the Pi 1.10.0 compatibility API: ' +
+      (error instanceof Error ? error.message : 'unknown import failure'))
+  }
+  const adapter = anthropic ? compat.streamSimpleAnthropic
+    : responses ? compat.streamSimpleOpenAIResponses
+      : compat.streamSimpleOpenAICompletions
+  if (!adapter || !ai?.createAssistantMessageEventStream) {
+    throw new Error('Microsoft Foundry could not find the required Pi 1.10.0 streaming functions.')
+  }
   const label = anthropic ? 'Claude Messages' : responses ? 'Responses' : 'Chat Completions'
   const copy = ${JSON.stringify(FOUNDRY_COPY)}
   let ui
@@ -118,7 +128,7 @@ export async function foundryExtension(
     id: connection.id,
     deployment: connection.deployment,
     wire: connection.wire,
-    extension: await writePiExtensionFile(directory, 'pi-responses.ts', SOURCE)
+    extension: await writePiExtensionFile(directory, 'pi-responses.ts', FOUNDRY_PROVIDER_SOURCE)
   }
 }
 
@@ -131,9 +141,7 @@ export async function piFoundryLaunch(
     !readOnly && isNativeLocalLocation(record.location) && !exclude?.(record)
       ? await availableFoundryConnection()
       : null
-  const foundry = connection
-    ? await foundryExtension(connection, release).catch(() => undefined)
-    : undefined
+  const foundry = connection ? await foundryExtension(connection, release) : undefined
   const selected = record.options?.model
   if (
     selected?.startsWith(`${FOUNDRY_PROVIDER}/`) &&

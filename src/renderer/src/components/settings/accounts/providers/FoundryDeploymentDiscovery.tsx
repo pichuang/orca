@@ -43,7 +43,8 @@ export function FoundryDeploymentDiscovery({
   const [subscriptions, setSubscriptions] = useState<FoundrySubscription[]>([])
   const [subscriptionId, setSubscriptionId] = useState('')
   const [subscriptionsTruncated, setSubscriptionsTruncated] = useState(false)
-  const [subscriptionsLoading, setSubscriptionsLoading] = useState(true)
+  const [subscriptionsLoading, setSubscriptionsLoading] = useState(false)
+  const [subscriptionsLoaded, setSubscriptionsLoaded] = useState(false)
   const [discovered, setDiscovered] = useState<FoundryDiscoveredDeployment[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<FoundryDiscoveryFailure>()
@@ -53,35 +54,33 @@ export function FoundryDeploymentDiscovery({
   const pageSize = 10
   const pageCount = Math.max(1, Math.ceil(discovered.length / pageSize))
 
-  useEffect(() => {
-    let active = true
+  function loadSubscriptions() {
+    if (subscriptionsLoaded || subscriptionsLoading) {
+      return
+    }
     setSubscriptionsLoading(true)
     void discovery
       .listSubscriptions()
       .then((result) => {
-        if (!active) {
-          return
-        }
         if ('error' in result) {
           setError(result.error)
-          return
+        } else {
+          setSubscriptions(result.subscriptions)
+          setSubscriptionId(result.selectedId ?? '')
+          setSubscriptionsTruncated(result.truncated)
+          setSubscriptionsLoaded(true)
         }
-        setSubscriptions(result.subscriptions)
-        setSubscriptionId(result.selectedId ?? '')
-        setSubscriptionsTruncated(result.truncated)
       })
       .catch(() => {
-        if (active) {
-          setError('response')
-        }
+        setError('response')
       })
       .finally(() => {
-        if (active) {
-          setSubscriptionsLoading(false)
-        }
+        setSubscriptionsLoading(false)
       })
+  }
+
+  useEffect(() => {
     return () => {
-      active = false
       void discovery.cancel()
     }
   }, [discovery])
@@ -137,12 +136,20 @@ export function FoundryDeploymentDiscovery({
           <Select
             value={subscriptionId}
             onValueChange={(value) => {
+              if (!value) {
+                return
+              }
               setSubscriptionId(value)
               setDiscovered([])
               setTruncated(false)
               setPage(0)
               setStatus('')
               setError(undefined)
+            }}
+            onOpenChange={(open) => {
+              if (open) {
+                void loadSubscriptions()
+              }
             }}
             disabled={busy || subscriptionsLoading || !subscriptions.length}
           >

@@ -65,7 +65,7 @@ export async function runAzureCli(args: string[], signal: AbortSignal) {
     env,
     signal,
     timeoutMs: 12000,
-    maxOutputBytes: 64 * 1024,
+    maxOutputBytes: 256 * 1024,
     killOnOutputLimit: true,
     windowsVerbatimArguments: shim,
     terminationBarrier: shim

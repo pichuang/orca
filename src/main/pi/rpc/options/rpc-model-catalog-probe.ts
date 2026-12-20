@@ -142,7 +142,7 @@ export function createPiModelCatalogProbe(deps: PiModelCatalogProbeDeps): AgentM
           cwd,
           ...piRpcSessionlessEnvironment(env),
           fullAccess: true,
-          foundry: await foundryExtension(foundry, release).catch(() => undefined),
+          foundry: await foundryExtension(foundry, release),
           tools: piSessionlessToolLimit(release, prefixArgs)
         })
         const success = await runAgentModelCatalogSession(

@@ -12,8 +12,7 @@ import {
 } from './foundry-arm-rest'
 import { getFoundryArmToken, listFoundrySubscriptions } from './foundry-discovery-azure-cli'
 import { FoundryDiscoveryError } from './foundry-discovery-error'
-import { resolveFoundryTokenIdentity } from './azure-cli-profile'
-import { foundryIdentitySchema } from './entra-auth-schema'
+import { resolveFoundrySubscriptionIdentity } from './azure-cli-profile'
 import { FoundryError } from './foundry-error'
 
 export { FoundryDiscoveryError, listFoundrySubscriptions }
@@ -144,7 +143,7 @@ function parseDeployment(
 
 export async function discoverFoundryDeployments(
   rawSubscriptionId: string,
-  rawIdentity: unknown,
+  _rawIdentity: unknown,
   signal: AbortSignal
 ) {
   const subscriptionId = z.uuid().safeParse(rawSubscriptionId)
@@ -159,13 +158,9 @@ export async function discoverFoundryDeployments(
   ) {
     throw new FoundryDiscoveryError('subscription')
   }
-  const selection = foundryIdentitySchema.safeParse(rawIdentity)
-  if (!selection.success) {
-    throw new FoundryDiscoveryError('entra-token')
-  }
   let identity
   try {
-    identity = await resolveFoundryTokenIdentity(selection.data, signal)
+    identity = await resolveFoundrySubscriptionIdentity(subscriptionId.data, signal)
   } catch (error) {
     if (
       error instanceof FoundryError &&

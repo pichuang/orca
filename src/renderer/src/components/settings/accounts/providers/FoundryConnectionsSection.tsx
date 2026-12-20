@@ -53,6 +53,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [status, setStatus] = useState('')
   const [confirm, setConfirm] = useState(false)
   const probe = useRef<string | null>(null)
+  const statusRef = useRef<HTMLParagraphElement>(null)
 
   function populate(next: FoundryState) {
     setState(next)
@@ -100,6 +101,12 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       probe.current = null
     }
   }, [api])
+
+  useEffect(() => {
+    if (status) {
+      statusRef.current?.focus({ preventScroll: true })
+    }
+  }, [status])
 
   function clearFeedback() {
     setStatus('')
@@ -208,6 +215,13 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
         <form
           noValidate
           className="space-y-3 pb-4 text-foreground"
+          onKeyDown={(event) => {
+            if (confirm && event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              setConfirm(false)
+            }
+          }}
           onSubmit={(event) => {
             event.preventDefault()
             void run('save')
@@ -215,6 +229,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
           onChange={clearFeedback}
         >
           <fieldset className="space-y-3" disabled={!state || !!busy}>
+            <legend className="sr-only">
+              {t('foundry.connectionDetails', 'Microsoft Foundry connection details')}
+            </legend>
             <div className="space-y-1">
               <Label htmlFor="foundry-url">{t('foundry.endpoint', 'Resource URL')}</Label>
               <Input
@@ -223,6 +240,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 autoComplete="off"
                 spellCheck={false}
                 value={endpoint}
+                required
+                aria-required="true"
                 onChange={(event) => setEndpoint(event.target.value)}
                 placeholder={foundryEndpointPlaceholder(wire, t)}
                 aria-invalid={error === 'endpoint'}
@@ -235,6 +254,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 id="foundry-model"
                 spellCheck={false}
                 value={deployment}
+                required
+                aria-required="true"
                 onChange={(event) => setDeployment(event.target.value)}
                 aria-invalid={error === 'deployment'}
                 aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}
@@ -291,6 +312,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                   type="password"
                   autoComplete="new-password"
                   value={apiKey}
+                  required={!state?.connection?.auth}
                   onChange={(event) => setKey(event.target.value)}
                   placeholder={
                     state?.connection?.auth.kind === 'api-key'
@@ -348,7 +370,12 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
               {diagnostic && <FoundryDiagnosticDetails diagnostic={diagnostic} t={t} />}
             </p>
           ) : (
-            <p role="status" className="text-settings-detail text-muted-foreground">
+            <p
+              ref={statusRef}
+              tabIndex={-1}
+              role="status"
+              className="text-settings-detail text-muted-foreground"
+            >
               {status}
             </p>
           )}

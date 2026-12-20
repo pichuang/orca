@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type {
@@ -41,10 +41,6 @@ const accountSchema = lazyZodSchema(() =>
     })
   )
 )
-const tenantSchema = lazyZodSchema(() =>
-  z.array(z.object({ tenantId: z.string().optional(), id: z.string().optional() }))
-)
-
 function fingerprint(value: string) {
   return createHash('sha256').update(value.trim().toLowerCase()).digest('hex')
 }
@@ -64,6 +60,8 @@ function safeSubscriptionName(value?: string | null) {
     .slice(0, 120)
   return cleaned || 'Subscription'
 }
+
+let accountCache: { accounts: CliAccount[]; validUntil: number } | undefined
 
 export function parseAzureCliAccounts(stdout: string): CliAccount[] {
   let parsed: unknown
@@ -98,6 +96,10 @@ export function parseAzureCliAccounts(stdout: string): CliAccount[] {
 }
 
 async function readAccounts(signal: AbortSignal): Promise<CliAccount[]> {
+  const cached = accountCache
+  if (cached && cached.validUntil > Date.now()) {
+    return cached.accounts
+  }
   const stdout = await runAzureCli(
     [
       'account',
@@ -111,48 +113,13 @@ async function readAccounts(signal: AbortSignal): Promise<CliAccount[]> {
     ],
     signal
   )
-  return parseAzureCliAccounts(stdout)
+  const accounts = parseAzureCliAccounts(stdout)
+  accountCache = { accounts, validUntil: Date.now() + 300000 }
+  return accounts
 }
 
-async function readTenantIds(signal: AbortSignal, accounts: readonly CliAccount[] = []) {
-  try {
-    const stdout = await runAzureCli(
-      [
-        'account',
-        'tenant',
-        'list',
-        '--output',
-        'json',
-        '--query',
-        '[].{tenantId:tenantId,id:id}',
-        '--only-show-errors'
-      ],
-      signal
-    )
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(stdout)
-    } catch {
-      throw new FoundryError('entra-token')
-    }
-    const result = tenantSchema.safeParse(parsed)
-    if (!result.success) {
-      throw new FoundryError('entra-token')
-    }
-    return [
-      ...new Set(
-        result.data
-          .map((tenant) => tenant.tenantId ?? tenant.id)
-          .filter((id): id is string => !!id && accountId.test(id))
-          .map((id) => id.toLowerCase())
-      )
-    ]
-  } catch (error) {
-    if (error instanceof FoundryError && error.code === 'entra-token') {
-      return [...new Set(accounts.map((account) => account.tenantId.toLowerCase()))]
-    }
-    throw error
-  }
+function readTenantIds(accounts: readonly CliAccount[]) {
+  return [...new Set(accounts.map((account) => account.tenantId.toLowerCase()))]
 }
 
 export function buildFoundryIdentityOptions(
@@ -196,7 +163,35 @@ export async function listFoundryIdentityOptions(
   signal = new AbortController().signal
 ): Promise<FoundryIdentityOptions> {
   const accounts = await readAccounts(signal)
-  return buildFoundryIdentityOptions(accounts, await readTenantIds(signal, accounts))
+  return buildFoundryIdentityOptions(accounts, readTenantIds(accounts))
+}
+
+async function readDefaultAccount(signal: AbortSignal): Promise<CliAccount> {
+  const stdout = await runAzureCli(
+    [
+      'account',
+      'show',
+      '--output',
+      'json',
+      '--query',
+      '{id:id,name:name,tenantId:tenantId,userName:user.name,state:state,isDefault:isDefault}',
+      '--only-show-errors'
+    ],
+    signal
+  )
+  const accounts = parseAzureCliAccounts(
+    JSON.stringify([
+      {
+        ...JSON.parse(stdout),
+        isDefault: true
+      }
+    ])
+  )
+  const selected = accounts[0]
+  if (!selected) {
+    throw new FoundryError('entra-login')
+  }
+  return selected
 }
 
 export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
@@ -204,11 +199,7 @@ export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
   signal
 ) => {
   if (!selection || selection.kind === 'default') {
-    const accounts = await readAccounts(signal)
-    const selected = accounts.find((account) => account.isDefault)
-    if (!selected) {
-      throw new FoundryError('entra-login')
-    }
+    const selected = await readDefaultAccount(signal)
     return {
       kind: 'default',
       tenantId: selected.tenantId.toLowerCase(),
@@ -252,7 +243,7 @@ export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
     }
   }
 
-  const tenantId = (await readTenantIds(signal, accounts)).find(
+  const tenantId = readTenantIds(accounts).find(
     (id) => reference('tenant', id) === selection.reference
   )
   const selected = accounts.find((account) => account.isDefault)
@@ -263,6 +254,25 @@ export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
     kind: 'tenant',
     tenantId,
     subscriptionId: selected?.subscriptionId.toLowerCase() ?? '',
-    userFingerprint: selected?.userFingerprint ?? randomUUID()
+    userFingerprint: selected?.userFingerprint ?? 'default-profile'
+  }
+}
+
+export async function resolveFoundrySubscriptionIdentity(
+  subscriptionId: string,
+  signal: AbortSignal
+): Promise<FoundryTokenIdentity> {
+  const accounts = await readAccounts(signal)
+  const selected = accounts.find(
+    (account) => account.subscriptionId.toLowerCase() === subscriptionId.toLowerCase()
+  )
+  if (!selected) {
+    throw new FoundryError('entra-identity')
+  }
+  return {
+    kind: 'subscription',
+    tenantId: selected.tenantId.toLowerCase(),
+    subscriptionId: selected.subscriptionId.toLowerCase(),
+    userFingerprint: selected.userFingerprint
   }
 }

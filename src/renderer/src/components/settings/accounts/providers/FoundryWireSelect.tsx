@@ -69,7 +69,7 @@ export function FoundryWireSelect({
         <p id="foundry-chat-tools-help" className="text-settings-detail text-muted-foreground">
           {t(
             'foundry.chatToolsHelp',
-            'Chat Completions does not support function tools with gpt-6.2-sol or gpt-6.3-astra. Select OpenAI Responses to use tools.'
+            'GPT-6 reasoning models cannot use function tools or Pi tool chats through Chat Completions. Select OpenAI Responses.'
           )}
         </p>
       )}
