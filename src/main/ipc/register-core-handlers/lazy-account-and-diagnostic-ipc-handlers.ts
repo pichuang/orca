@@ -59,6 +59,7 @@ export function registerLazyAccountAndDiagnosticIpcHandlers(rateLimits: RateLimi
   registerLazyIpcHandleGroup(
     [
       'foundry:list',
+      'foundry:identities',
       'foundry:save',
       'foundry:remove',
       'foundry:check',
