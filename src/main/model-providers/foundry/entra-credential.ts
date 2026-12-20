@@ -98,7 +98,7 @@ export async function runAzureCli(args: string[], signal: AbortSignal) {
   return result.stdout
 }
 
-export function buildAzureCliTokenArgs(scope: FoundryTokenScope, identity: FoundryTokenIdentity) {
+export function buildAzureCliTokenArgs(scope: string, identity: FoundryTokenIdentity) {
   const selectionArgs =
     identity.kind === 'subscription'
       ? ['--subscription', identity.subscriptionId]

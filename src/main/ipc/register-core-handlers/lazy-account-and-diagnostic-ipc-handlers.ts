@@ -64,7 +64,10 @@ export function registerLazyAccountAndDiagnosticIpcHandlers(rateLimits: RateLimi
       'foundry:remove',
       'foundry:check',
       'foundry:test',
-      'foundry:cancel'
+      'foundry:cancel',
+      'foundry:subscriptions',
+      'foundry:discover-deployments',
+      'foundry:cancel-discovery'
     ],
     async (ipc) => {
       const { registerFoundryHandlers } = await import('../accounts/foundry-connections')

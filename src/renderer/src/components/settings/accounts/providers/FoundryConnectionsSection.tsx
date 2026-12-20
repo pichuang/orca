@@ -21,6 +21,7 @@ import { FoundryDiagnosticDetails } from './foundry-diagnostic-details'
 import { foundryError } from './foundry-error'
 import { FoundryWireSelect, foundryEndpointPlaceholder } from './FoundryWireSelect'
 import { FoundryEntraFields } from './FoundryEntraFields'
+import { FoundryDeploymentDiscovery } from './FoundryDeploymentDiscovery'
 import { submitFoundryAction } from './foundry-connections-submit'
 import { useTranslate } from '@/i18n/use-translate'
 import { Input } from '@/components/ui/input'
@@ -93,6 +94,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       if (probe.current) {
         void api.cancel(probe.current)
       }
+      if (api.discovery) {
+        void api.discovery.cancel()
+      }
       probe.current = null
     }
   }, [api])
@@ -107,7 +111,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     if (!state || !api || busy) {
       return
     }
-    if (auth === 'entra' && identityKind !== 'default' && !identityReference) {
+    if (action !== 'remove' && auth === 'entra' && identityKind !== 'default' && !identityReference) {
       setDiagnostic({ stage: 'configuration', failure: 'entra-identity' })
       return
     }
@@ -296,6 +300,21 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
               </div>
             )}
           </fieldset>
+          {api.discovery && (
+            <FoundryDeploymentDiscovery
+              discovery={api.discovery}
+              identity={identityKind === 'default' ? { kind: 'default' } : { kind: identityKind, reference: identityReference }}
+              onImport={(item) => {
+                setEndpoint(item.endpoint)
+                setDeployment(item.deployment)
+                if (item.disableLocalAuth) {
+                  setAuth('entra')
+                  setKey('')
+                }
+                clearFeedback()
+              }}
+            />
+          )}
           <p className="text-settings-detail text-muted-foreground">
             {t(
               'foundry.billing',
