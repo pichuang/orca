@@ -1,0 +1,82 @@
+import { FOUNDRY_COPY } from '../../../../../../shared/host-copy/foundry-host-copy'
+import type { Translate } from '@/i18n/use-translate'
+import type { FoundryFailure } from '../../../../../../shared/model-providers/foundry-connection'
+
+export function foundryError(error: FoundryFailure, t: Translate) {
+  const failures: Record<FoundryFailure, string> = {
+    invalid: t('foundry.error.invalid', 'Check the request and try a new Pi chat.'),
+    endpoint: t('foundry.error.endpoint', 'Enter a supported HTTPS Azure resource URL.'),
+    deployment: t('foundry.error.deployment', 'Enter the exact deployment name from Foundry.'),
+    key: t('foundry.error.key', 'Enter an API key for this resource.'),
+    storage: t(
+      'foundry.error.storage',
+      'Unlock your OS keychain or replace the API key in Settings.'
+    ),
+    conflict: t(
+      'foundry.error.conflict',
+      'The connection changed. Reopen Settings to check the deployment.'
+    ),
+    unauthorized: t('foundry.error.unauthorized', 'Check the API key for this resource.'),
+    forbidden: t(
+      'foundry.error.forbidden',
+      'Check API key access and network restrictions on the resource.'
+    ),
+    missing: t(
+      'foundry.error.missing',
+      'Check the resource URL, deployment name and Responses support.'
+    ),
+    removed: t(
+      'foundry.error.removed',
+      'Check the saved deployment and open a new Pi chat with Pi 1.10 or later.'
+    ),
+    throttled: t('foundry.error.throttled', 'Check your quota or try again later.'),
+    dns: t('foundry.error.dns', 'Check the resource hostname and DNS settings.'),
+    tls: t('foundry.error.tls', 'Check the TLS certificate and network settings.'),
+    timeout: t(
+      'foundry.error.timeout',
+      'The request took too long. Check usage before trying again.'
+    ),
+    cancelled: t('foundry.error.cancelled', 'Request cancelled. The request may still be billed.'),
+    network: t('foundry.error.network', 'Check the network connection from this computer.'),
+    server: t(
+      'foundry.error.server',
+      'Foundry could not process the request. Check service health and usage before trying again.'
+    ),
+    interrupted: t(
+      'foundry.error.interrupted',
+      'The response was interrupted. Check usage before trying again.'
+    ),
+    response: t(
+      'foundry.error.response',
+      'Unexpected response. Check GPT Responses support for this deployment.'
+    )
+  }
+  return failures[error]
+}
+
+export function foundryChatDetail(detail: string | undefined, t: Translate) {
+  if (!detail?.startsWith('Microsoft Foundry · ')) {
+    return detail
+  }
+  const match =
+    /^Microsoft Foundry · (?:HTTP(\d{3}) )?(.+?)(?:\. Retry after (\d{1,6})s)?\.?$/.exec(detail)
+  if (!match) {
+    return detail
+  }
+  for (const [key, message] of Object.entries(FOUNDRY_COPY)) {
+    if (message.slice(0, -1) === match[2] && isFailure(key)) {
+      const status = match[1] ? ` HTTP ${match[1]}` : ''
+      const wait = match[3]
+        ? t('foundry.wait', 'Try again in {{seconds}} seconds.', { seconds: match[3] })
+        : ''
+      return [`${t('foundry.brand', 'Microsoft Foundry')}${status}`, foundryError(key, t), wait]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/[.。]$/, '')
+    }
+  }
+  return detail
+}
+function isFailure(value: string): value is FoundryFailure {
+  return Object.hasOwn(FOUNDRY_COPY, value)
+}

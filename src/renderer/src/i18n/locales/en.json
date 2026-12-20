@@ -35973,5 +35973,48 @@
   "forms": {
     "required": "This field is required.",
     "port": "Enter a port from 1 to 65535."
+  },
+  "foundry": {
+    "brand": "Microsoft Foundry",
+    "search": "GPT Responses in local Pi chat",
+    "key": "API key",
+    "tested": "Deployment responded.",
+    "saved": "Saved. Open a new Pi chat to select this deployment.",
+    "removed": "Deployment removed. Open a new chat to select another model.",
+    "description": "Use one GPT Responses deployment in a new local Pi chat. Requires Pi 1.10 or later.",
+    "desktop": "Available only on the local desktop outside WSL.",
+    "endpoint": "Resource URL",
+    "example": "https://example.services.ai.azure.com",
+    "deployment": "Deployment name",
+    "stored": "Key saved · enter a new key to replace it",
+    "billing": "Testing sends one short prompt and may incur charges. It does not include chat or workspace content.",
+    "confirm": "Remove deployment and key",
+    "cancel": "Cancel",
+    "save": "Save",
+    "stop": "Cancel test",
+    "test": "Test deployment",
+    "remove": "Remove",
+    "error": {
+      "invalid": "Check the request and try a new Pi chat.",
+      "endpoint": "Enter a supported HTTPS Azure resource URL.",
+      "deployment": "Enter the exact deployment name from Foundry.",
+      "key": "Enter an API key for this resource.",
+      "storage": "Unlock your OS keychain or replace the API key in Settings.",
+      "conflict": "The connection changed. Reopen Settings to check the deployment.",
+      "unauthorized": "Check the API key for this resource.",
+      "forbidden": "Check API key access and network restrictions on the resource.",
+      "missing": "Check the resource URL, deployment name and Responses support.",
+      "removed": "Check the saved deployment and open a new Pi chat with Pi 1.10 or later.",
+      "throttled": "Check your quota or try again later.",
+      "dns": "Check the resource hostname and DNS settings.",
+      "tls": "Check the TLS certificate and network settings.",
+      "timeout": "The request took too long. Check usage before trying again.",
+      "cancelled": "Request cancelled. The request may still be billed.",
+      "network": "Check the network connection from this computer.",
+      "server": "Foundry could not process the request. Check service health and usage before trying again.",
+      "interrupted": "The response was interrupted. Check usage before trying again.",
+      "response": "Unexpected response. Check GPT Responses support for this deployment."
+    },
+    "wait": "Try again in {{seconds}} seconds."
   }
 }

@@ -141,7 +141,9 @@ export class PiRpcSession {
       (frame) => this.connection.send(frame),
       (error) => this.fail(error),
       this.probeDirectory,
-      (evidence) => deps.onChildWorkEvidence?.(input.identity.sessionId, evidence, input.events)
+      (evidence) => deps.onChildWorkEvidence?.(input.identity.sessionId, evidence, input.events),
+      resolvedLaunch.foundry?.id,
+      () => (this.isCurrentSession() ? this.optionObservations.read().current.model : undefined)
     )
     this.connection = (
       deps.openConnection ??
@@ -227,6 +229,7 @@ export class PiRpcSession {
 
   async close(requested = true): ReturnType<PiRpcConnection['close']> {
     this.historyCatchUp?.abort()
+    this.dialogs.foundry.abort()
     this.requestedClose ||= requested
     const bgDrain = this.backgroundCompaction.closeAndDrain()
     if (!piSessionKeptForQuit(this)) {

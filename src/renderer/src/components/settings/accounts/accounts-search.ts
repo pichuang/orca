@@ -32,6 +32,7 @@ export const ACCOUNTS_SECTION_IDS = {
   codex: 'accounts-codex',
   zcode: ACCOUNTS_ZCODE_SECTION_ID,
   minimax: ACCOUNTS_MINIMAX_SECTION_ID,
+  foundry: 'accounts-foundry',
   grok: 'accounts-grok',
   antigravity: 'accounts-antigravity',
   cursor: 'accounts-cursor',
@@ -183,6 +184,15 @@ export const getAccountsOpencodeSearchEntries = createLocalizedCatalog(() => [
   }
 ])
 
+export const getAccountsFoundrySearchEntries = createLocalizedCatalog(() => [
+  {
+    targetSectionId: ACCOUNTS_SECTION_IDS.foundry,
+    title: translate('foundry.brand', 'Microsoft Foundry'),
+    description: translate('foundry.search', 'GPT Responses in local Pi chat'),
+    keywords: translateSearchKeyword('foundry.key', 'API key', { aliases: ['Azure', 'OpenAI'] })
+  }
+])
+
 export const getAccountsGrokSearchEntries = createLocalizedCatalog(() => [
   {
     targetSectionId: ACCOUNTS_SECTION_IDS.grok,
@@ -274,6 +284,7 @@ function buildAccountsPaneSearchEntries(includeZcodeCliSetup: boolean): Settings
     ...getAccountsCodexSearchEntries(),
     ...getAccountsOpencodeSearchEntries(),
     ...getAccountsMiniMaxSearchEntries(),
+    ...getAccountsFoundrySearchEntries(),
     ...getAccountsGrokSearchEntries(),
     ...getAccountsAntigravitySearchEntries(),
     ...getAccountsGeminiSearchEntries(),

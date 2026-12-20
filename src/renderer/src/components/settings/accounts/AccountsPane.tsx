@@ -18,6 +18,7 @@ import { SettingsSearchScope } from '../section-layout/settings-section-search-c
 import { AccountDirectory } from './account-directory'
 import { matchesSettingsSearch } from '../search/settings-search'
 import { providerAccountMatchesView } from '../../provider-accounts/provider-account-visibility'
+import { renderFoundrySection } from './providers/FoundryConnectionsSection'
 import { GrokAccountsSection } from './providers/GrokAccountsSection'
 import { RemoteCliUsageAccountsSection } from './providers/RemoteCliUsageAccountsSection'
 import { AntigravityAccountsSection } from './providers/AntigravityAccountsSection'
@@ -342,6 +343,7 @@ export function AccountsPane({
     !isWebClientLocation()
       ? localSection(getAccountsGeminiSearchEntries(), renderGeminiAccountsSection(model, t))
       : null,
+    renderFoundrySection(searchQuery, isRemoteAccountScope, accountRuntime, wslHostDistro),
     matches(getAccountsGrokSearchEntries()) ? (
       readsOwnerLocalAccounts ? (
         <SettingsSearchScope key="grok" entries={getAccountsGrokSearchEntries()}>

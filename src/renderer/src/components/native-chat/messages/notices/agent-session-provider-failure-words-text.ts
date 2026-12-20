@@ -1,4 +1,5 @@
 import { translate } from '@/i18n/i18n'
+import { foundryChatDetail } from '@/components/settings/accounts/providers/foundry-error'
 import {
   AGENT_SESSION_FAILURE_COPY as COPY,
   type AgentSessionFailureCopyId,
@@ -36,7 +37,7 @@ export const PROVIDER_FAILURE_PIECES = {
     translate(
       'components.native-chat.failureWords.providerResponseFailedQuoted',
       COPY.providerResponseFailedQuoted,
-      values
+      { ...values, detail: foundryChatDetail(values.detail, translate) }
     )
 } satisfies Partial<
   Record<AgentSessionFailureCopyId, (values: AgentSessionFailureCopyValues) => string>
