@@ -1,0 +1,265 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import type {
+  FoundryIdentityOptions,
+  FoundryIdentitySelection
+} from '../../../shared/model-providers/foundry-connection'
+import { FoundryError } from './foundry-error'
+import { runAzureCli } from './entra-credential'
+
+export type CliAccount = {
+  subscriptionId: string
+  subscriptionName: string
+  tenantId: string
+  userFingerprint: string
+  isDefault: boolean
+}
+
+export type FoundryTokenIdentity = {
+  kind: 'default' | 'subscription' | 'tenant'
+  tenantId: string
+  subscriptionId: string
+  userFingerprint: string
+}
+
+export type FoundryTokenIdentityResolver = (
+  selection: FoundryIdentitySelection | undefined,
+  signal: AbortSignal
+) => Promise<FoundryTokenIdentity>
+
+const accountId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const accountSchema = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string().nullish(),
+    tenantId: z.string(),
+    userName: z.string().nullish(),
+    state: z.string(),
+    isDefault: z.boolean().optional()
+  })
+)
+const tenantSchema = z.array(
+  z.object({ tenantId: z.string().optional(), id: z.string().optional() })
+)
+
+function fingerprint(value: string) {
+  return createHash('sha256').update(value.trim().toLowerCase()).digest('hex')
+}
+
+function reference(kind: 'subscription' | 'tenant', ...values: string[]) {
+  return `${kind === 'subscription' ? 'sub' : 'tenant'}_${fingerprint(values.join('\0'))}`
+}
+
+function safeSubscriptionName(value?: string | null) {
+  const cleaned = Array.from(value ?? '')
+    .filter((character) => {
+      const codePoint = character.codePointAt(0) ?? 0
+      return codePoint >= 0x20 && (codePoint < 0x7f || codePoint > 0x9f)
+    })
+    .join('')
+    .trim()
+    .slice(0, 120)
+  return cleaned || 'Subscription'
+}
+
+export function parseAzureCliAccounts(stdout: string): CliAccount[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(stdout)
+  } catch {
+    throw new FoundryError('entra-token')
+  }
+  const result = accountSchema.safeParse(parsed)
+  if (!result.success) {
+    throw new FoundryError('entra-token')
+  }
+  return result.data.flatMap((account) => {
+    if (
+      account.state.toLowerCase() !== 'enabled' ||
+      !accountId.test(account.id) ||
+      !accountId.test(account.tenantId) ||
+      !account.userName?.trim()
+    ) {
+      return []
+    }
+    return [
+      {
+        subscriptionId: account.id,
+        subscriptionName: safeSubscriptionName(account.name),
+        tenantId: account.tenantId,
+        userFingerprint: fingerprint(account.userName),
+        isDefault: account.isDefault === true
+      }
+    ]
+  })
+}
+
+async function readAccounts(signal: AbortSignal): Promise<CliAccount[]> {
+  const stdout = await runAzureCli(
+    [
+      'account',
+      'list',
+      '--all',
+      '--output',
+      'json',
+      '--query',
+      '[].{id:id,name:name,tenantId:tenantId,userName:user.name,state:state,isDefault:isDefault}',
+      '--only-show-errors'
+    ],
+    signal
+  )
+  return parseAzureCliAccounts(stdout)
+}
+
+async function readTenantIds(signal: AbortSignal, accounts: readonly CliAccount[] = []) {
+  try {
+    const stdout = await runAzureCli(
+      [
+        'account',
+        'tenant',
+        'list',
+        '--output',
+        'json',
+        '--query',
+        '[].{tenantId:tenantId,id:id}',
+        '--only-show-errors'
+      ],
+      signal
+    )
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(stdout)
+    } catch {
+      throw new FoundryError('entra-token')
+    }
+    const result = tenantSchema.safeParse(parsed)
+    if (!result.success) {
+      throw new FoundryError('entra-token')
+    }
+    return [
+      ...new Set(
+        result.data
+          .map((tenant) => tenant.tenantId ?? tenant.id)
+          .filter((id): id is string => !!id && accountId.test(id))
+          .map((id) => id.toLowerCase())
+      )
+    ]
+  } catch (error) {
+    if (error instanceof FoundryError && error.code === 'entra-token') {
+      return [...new Set(accounts.map((account) => account.tenantId.toLowerCase()))]
+    }
+    throw error
+  }
+}
+
+export function buildFoundryIdentityOptions(
+  accounts: readonly CliAccount[],
+  tenants = accounts.map((account) => account.tenantId.toLowerCase())
+): FoundryIdentityOptions {
+  const subscriptions = new Map<
+    string,
+    { reference: string; label: string; tenantNumber?: number }
+  >()
+  const accountFingerprints = new Map<string, Set<string>>()
+  const tenantIds = [...new Set(tenants.map((tenant) => tenant.toLowerCase()))].sort(
+    (left, right) => reference('tenant', left).localeCompare(reference('tenant', right))
+  )
+  const tenantNumbers = new Map(tenantIds.map((id, index) => [id, index + 1]))
+  for (const account of accounts) {
+    const tenantId = account.tenantId.toLowerCase()
+    const ref = reference('subscription', tenantId, account.subscriptionId.toLowerCase())
+    subscriptions.set(ref, {
+      reference: ref,
+      label: account.subscriptionName.slice(0, 120),
+      tenantNumber: tenantNumbers.get(tenantId)
+    })
+    const fingerprints = accountFingerprints.get(ref) ?? new Set<string>()
+    fingerprints.add(account.userFingerprint)
+    accountFingerprints.set(ref, fingerprints)
+  }
+  return {
+    subscriptions: [...subscriptions.values()]
+      .filter((choice) => accountFingerprints.get(choice.reference)?.size === 1)
+      .sort((left, right) => left.label.localeCompare(right.label)),
+    tenants: tenantIds.map((tenantId, index) => ({
+      reference: reference('tenant', tenantId),
+      label: '',
+      tenantNumber: index + 1
+    }))
+  }
+}
+
+export async function listFoundryIdentityOptions(
+  signal = new AbortController().signal
+): Promise<FoundryIdentityOptions> {
+  const accounts = await readAccounts(signal)
+  return buildFoundryIdentityOptions(accounts, await readTenantIds(signal, accounts))
+}
+
+export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
+  selection,
+  signal
+) => {
+  if (!selection || selection.kind === 'default') {
+    const accounts = await readAccounts(signal)
+    const selected = accounts.find((account) => account.isDefault)
+    if (!selected) {
+      throw new FoundryError('entra-login')
+    }
+    return {
+      kind: 'default',
+      tenantId: selected.tenantId.toLowerCase(),
+      subscriptionId: selected.subscriptionId.toLowerCase(),
+      userFingerprint: selected.userFingerprint
+    }
+  }
+
+  const accounts = await readAccounts(signal)
+  if (selection.kind === 'subscription') {
+    const selected = accounts.find(
+      (account) =>
+        reference(
+          'subscription',
+          account.tenantId.toLowerCase(),
+          account.subscriptionId.toLowerCase()
+        ) === selection.reference
+    )
+    if (
+      !selected ||
+      new Set(
+        accounts
+          .filter(
+            (account) =>
+              reference(
+                'subscription',
+                account.tenantId.toLowerCase(),
+                account.subscriptionId.toLowerCase()
+              ) === selection.reference
+          )
+          .map((account) => account.userFingerprint)
+      ).size !== 1
+    ) {
+      throw new FoundryError('entra-identity')
+    }
+    return {
+      kind: 'subscription',
+      tenantId: selected.tenantId.toLowerCase(),
+      subscriptionId: selected.subscriptionId.toLowerCase(),
+      userFingerprint: selected.userFingerprint
+    }
+  }
+
+  const tenantId = (await readTenantIds(signal, accounts)).find(
+    (id) => reference('tenant', id) === selection.reference
+  )
+  const selected = accounts.find((account) => account.isDefault)
+  if (!tenantId) {
+    throw new FoundryError('entra-identity')
+  }
+  return {
+    kind: 'tenant',
+    tenantId,
+    subscriptionId: selected?.subscriptionId.toLowerCase() ?? '',
+    userFingerprint: selected?.userFingerprint ?? randomUUID()
+  }
+}

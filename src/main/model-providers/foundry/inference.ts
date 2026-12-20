@@ -174,7 +174,7 @@ export async function checkDeploymentConfiguration(
   signal: AbortSignal
 ) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
-  const draft = await store.prepareTest(input)
+  const draft = await store.prepareTest(input, timeout)
   await draft.target.authorize(timeout)
   const state = await store.list()
   timeout.throwIfAborted()
@@ -190,7 +190,7 @@ export async function testDeployment(
   signal: AbortSignal
 ) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
-  const draft = await store.prepareTest(input)
+  const draft = await store.prepareTest(input, timeout)
   try {
     const probe = probes[draft.target.wire]
     const body = await requestFoundry(draft.target, probe.request, timeout)
