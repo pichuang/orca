@@ -27,7 +27,7 @@ it('isolates cached tokens by revision, tenant, subscription, user and audience'
   const identities: FoundryTokenIdentity[] = []
   const cache = new FoundryEntraCache(async (_scope, _signal, identity) => {
     identities.push(identity)
-    return { token: `memory-only-${identities.length}`, expiresAt: Date.now() + 90000 }
+    return { token: `memory-only-${identities.length}`, expiresAt: 4102444800000 }
   })
   const signal = new AbortController().signal
   const first: FoundryTokenIdentity = { ...base, kind: 'subscription' }
