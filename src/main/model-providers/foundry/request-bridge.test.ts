@@ -121,3 +121,45 @@ it('never changes the Chat Completions wire or invalidates a valid token on 401 
   expect(invalidations).toBe(1)
   expect(requests).toEqual(['/openai/v1/chat/completions', '/openai/v1/chat/completions'])
 })
+
+it('keeps bounded HTTP diagnostics and never returns the upstream error body', async () => {
+  await using upstream = createServer((_req, res) => {
+    res.writeHead(429, {
+      'content-type': 'application/json',
+      'retry-after': '60',
+      'x-ms-request-id': '6b3f4f3e-80db-4da5-8e06-d13c6a9c5df1'
+    })
+    res.end(JSON.stringify({ error: { code: 'RateLimited', message: 'private upstream detail' } }))
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const address = upstream.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('Missing test server')
+  }
+  const target: FoundryTarget = {
+    wire: 'openai-responses',
+    deployment: 'demo',
+    endpoint: `http://127.0.0.1:${address.port}`,
+    authorize: async () => ({ kind: 'api-key', key: 'unused' })
+  }
+  let error: unknown
+  try {
+    await requestFoundry(target, {}, new AbortController().signal)
+  } catch (caught) {
+    error = caught
+  }
+
+  expect(error).toMatchObject({
+    code: 'throttled',
+    status: 429,
+    retryAfterSeconds: 60,
+    stage: 'response',
+    correlationId: '6b3f4f3e-80db-4da5-8e06-d13c6a9c5df1'
+  })
+  expect(error).toBeInstanceOf(Error)
+  if (!(error instanceof Error)) {
+    throw new Error('Expected a sanitized Foundry error')
+  }
+  expect(error.message).toBe('throttled')
+})

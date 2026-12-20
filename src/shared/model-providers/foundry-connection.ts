@@ -44,6 +44,8 @@ export type FoundryFailure =
   | 'entra-scope'
   | 'entra-unauthorized'
   | 'entra-role'
+  | 'entra-forbidden'
+  | 'local-auth-disabled'
   | 'network-acl'
   | 'forbidden'
   | 'missing'
@@ -56,13 +58,31 @@ export type FoundryFailure =
   | 'bad-request'
   | 'content-filter'
   | 'context-length'
+  | 'incomplete'
   | 'response'
 
-export type FoundryResult = { state: FoundryState } | { error: FoundryFailure }
+export type FoundryDiagnosticStage =
+  | 'configuration'
+  | 'authentication'
+  | 'network'
+  | 'inference'
+  | 'response'
+export type FoundryDiagnostic = {
+  stage: FoundryDiagnosticStage
+  failure: FoundryFailure
+  httpStatus?: number
+  retryAfterSeconds?: number
+  correlationId?: string
+}
+
+export type FoundryResult =
+  | { state: FoundryState }
+  | { error: FoundryFailure; diagnostic?: FoundryDiagnostic }
 export type FoundryApi = {
   list(): Promise<FoundryResult>
   save(input: FoundryDraft): Promise<FoundryResult>
   remove(revision: string): Promise<FoundryResult>
+  check(input: FoundryDraft, id: string): Promise<FoundryResult>
   test(input: FoundryDraft, id: string): Promise<FoundryResult>
   cancel(id: string): Promise<void>
 }

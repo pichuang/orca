@@ -1,18 +1,26 @@
 import { z } from 'zod'
 import type { FoundryFailure } from '../../../shared/model-providers/foundry-connection'
+import {
+  classifyFoundryResponse,
+  parseFoundryRetryAfter,
+  readFoundryCorrelationId
+} from '../../../shared/model-providers/foundry-diagnostics'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { mainSessionFetch } from '../../network/main-session-fetch'
 import type { FoundryStore, FoundryTarget } from './connection-store'
 import { FoundryError } from './foundry-error'
 
-const statuses: Record<number, FoundryFailure> = {
-  404: 'missing',
-  429: 'throttled'
-}
+type FoundryProbeStore = Pick<FoundryStore, 'prepareTest' | 'list'>
 
 const upstreamError = lazyZodSchema(() =>
   z.object({
-    error: z.object({ code: z.string().optional(), message: z.string().optional() })
+    error: z
+      .object({
+        code: z.string().optional(),
+        type: z.string().optional(),
+        message: z.string().optional()
+      })
+      .optional()
   })
 )
 
@@ -29,48 +37,13 @@ async function readJson(body: ReadableStream<Uint8Array>): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString())
 }
 
-async function classifyResponse(response: Response, entra: boolean): Promise<FoundryFailure> {
-  const { status, body } = response
-  if ((status === 400 || status === 403 || (status === 401 && entra)) && body) {
-    // Use allowlisted error signals only, never the upstream text as display copy.
-    const parsed = upstreamError.safeParse(await readJson(body).catch(() => undefined))
-    const code = parsed.data?.error.code?.toLowerCase()
-    const message = parsed.data?.error.message ?? ''
-    if (status === 400) {
-      if (code === 'context_length_exceeded') {
-        return 'context-length'
-      }
-      if (code === 'content_filter' || code === 'responsibleaipolicyviolation') {
-        return 'content-filter'
-      }
-      return 'bad-request'
-    }
-    if (status === 401 && code === 'permissiondenied') {
-      return 'entra-role'
-    }
-    if (
-      code === 'publicnetworkaccessdisabled' ||
-      code === 'ipforbidden' ||
-      code === 'forbiddenbyfirewall' ||
-      /public (?:network )?access is disabled|virtual network\/firewall rules|denied by (?:the )?network access control/i.test(
-        message
-      )
-    ) {
-      return 'network-acl'
-    }
-  } else {
-    await body?.cancel()
+async function classifyResponse(response: Response, auth: 'api-key' | 'entra') {
+  let value: unknown
+  if (response.body) {
+    value = await readJson(response.body).catch(() => undefined)
   }
-  switch (status) {
-    case 400:
-      return 'bad-request'
-    case 401:
-      return entra ? 'entra-unauthorized' : 'unauthorized'
-    case 403:
-      return entra ? 'entra-role' : 'forbidden'
-    default:
-      return statuses[status] ?? (status >= 500 ? 'server' : 'response')
-  }
+  const parsed = upstreamError.safeParse(value)
+  return classifyFoundryResponse(response.status, parsed.success ? parsed.data : value, auth)
 }
 
 export function classifyFailure(error: unknown, signal: AbortSignal): FoundryFailure {
@@ -116,30 +89,39 @@ export async function requestFoundry(
   signal.throwIfAborted()
   const responses = target.wire === 'openai-responses'
   const path = responses ? '/openai/v1/responses' : '/openai/v1/chat/completions'
-  const response = await mainSessionFetch(`${target.endpoint}${path}`, {
-    method: 'POST',
-    redirect: 'manual',
-    signal,
-    headers: {
-      'content-type': 'application/json',
-      ...(auth.kind === 'entra'
-        ? { authorization: `Bearer ${auth.token}` }
-        : { 'api-key': auth.key })
-    },
-    body: JSON.stringify({ ...payload, model: target.deployment, store: false })
-  })
+  let response: Response
+  try {
+    response = await mainSessionFetch(`${target.endpoint}${path}`, {
+      method: 'POST',
+      redirect: 'manual',
+      signal,
+      headers: {
+        'content-type': 'application/json',
+        ...(auth.kind === 'entra'
+          ? { authorization: `Bearer ${auth.token}` }
+          : { 'api-key': auth.key })
+      },
+      body: JSON.stringify({ ...payload, model: target.deployment, store: false })
+    })
+  } catch (error) {
+    throw new FoundryError(classifyFailure(error, signal), undefined, undefined, 'network')
+  }
   if (!response.ok || !response.body) {
     const { status } = response
-    const retryAfter = status === 429 ? response.headers.get('retry-after') : null
-    const reason = await classifyResponse(response, auth.kind === 'entra')
+    const retryAfterSeconds =
+      status === 429 ? parseFoundryRetryAfter(response.headers.get('retry-after')) : undefined
+    const correlationId = readFoundryCorrelationId(response.headers)
+    const reason = await classifyResponse(response, auth.kind)
     if (reason === 'entra-unauthorized' && auth.kind === 'entra') {
       auth.onUnauthorized?.()
     }
     signal.throwIfAborted()
     throw new FoundryError(
       reason,
-      status >= 400 && status <= 599 ? status : undefined,
-      retryAfter && /^\d{1,6}$/.test(retryAfter) ? retryAfter : undefined
+      status >= 100 && status <= 599 ? status : undefined,
+      retryAfterSeconds,
+      'response',
+      correlationId
     )
   }
   return response.body
@@ -154,7 +136,27 @@ const chatProbe = lazyZodSchema(() =>
   })
 )
 
-export async function testDeployment(store: FoundryStore, input: unknown, signal: AbortSignal) {
+export async function checkDeploymentConfiguration(
+  store: FoundryProbeStore,
+  input: unknown,
+  signal: AbortSignal
+) {
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
+  const draft = await store.prepareTest(input)
+  await draft.target.authorize(timeout)
+  const state = await store.list()
+  timeout.throwIfAborted()
+  if (state.revision !== draft.revision) {
+    throw new FoundryError('conflict')
+  }
+  return state
+}
+
+export async function testDeployment(
+  store: FoundryProbeStore,
+  input: unknown,
+  signal: AbortSignal
+) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
   const draft = await store.prepareTest(input)
   try {
@@ -171,8 +173,22 @@ export async function testDeployment(store: FoundryStore, input: unknown, signal
       timeout
     )
     const result = await readJson(body)
-    if (!(responses ? responsesProbe : chatProbe).safeParse(result).success) {
-      throw new FoundryError('response')
+    if (responses) {
+      const parsed = responsesProbe.safeParse(result)
+      if (!parsed.success) {
+        throw new FoundryError('response')
+      }
+      if (parsed.data.status === 'incomplete') {
+        throw new FoundryError('incomplete')
+      }
+    } else {
+      const parsed = chatProbe.safeParse(result)
+      if (!parsed.success) {
+        throw new FoundryError('response')
+      }
+      if (parsed.data.choices.some((choice) => choice.finish_reason === 'length')) {
+        throw new FoundryError('incomplete')
+      }
     }
     const state = await store.list()
     timeout.throwIfAborted()
@@ -181,8 +197,14 @@ export async function testDeployment(store: FoundryStore, input: unknown, signal
     }
     return state
   } catch (error) {
+    if (error instanceof FoundryError) {
+      throw error
+    }
     throw new FoundryError(
-      error instanceof SyntaxError ? 'response' : classifyFailure(error, timeout)
+      error instanceof SyntaxError ? 'response' : classifyFailure(error, timeout),
+      undefined,
+      undefined,
+      error instanceof SyntaxError ? 'response' : 'network'
     )
   }
 }

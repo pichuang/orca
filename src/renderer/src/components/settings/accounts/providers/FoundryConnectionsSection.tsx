@@ -6,7 +6,7 @@ import {
   FOUNDRY_WIRES,
   type FoundryApi,
   type FoundryAuth,
-  type FoundryFailure,
+  type FoundryDiagnostic,
   type FoundryDraft,
   type FoundryState,
   type FoundryTokenScope,
@@ -17,9 +17,10 @@ import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { forgetHostModelCatalogSnapshots } from '@/runtime/native-chat/model-catalogs/host-model-catalog-snapshots'
 import { SettingsSearchScope } from '../../section-layout/settings-section-search-context'
 import { matchesSettingsSearch } from '../../search/settings-search'
+import { FoundryActionButtons, type FoundryAction } from './foundry-action-buttons'
+import { FoundryDiagnosticDetails } from './foundry-diagnostic-details'
 import { foundryError } from './foundry-error'
 import { useTranslate } from '@/i18n/use-translate'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -32,9 +33,11 @@ import {
 import { AccountProvider } from '../account-provider'
 import { ACCOUNTS_SECTION_IDS, getAccountsFoundrySearchEntries } from '../accounts-search'
 
-type Action = 'test' | 'save' | 'remove'
-async function submit(api: FoundryApi, action: Action, draft: FoundryDraft, id: string) {
+async function submit(api: FoundryApi, action: FoundryAction, draft: FoundryDraft, id: string) {
   try {
+    if (action === 'check') {
+      return await api.check(draft, id)
+    }
     if (action === 'test') {
       return await api.test(draft, id)
     }
@@ -58,8 +61,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [auth, setAuth] = useState<FoundryAuth['kind']>('api-key')
   const [apiKey, setKey] = useState('')
   const [scope, setScope] = useState<FoundryTokenScope>(FOUNDRY_TOKEN_SCOPES[0])
-  const [busy, setBusy] = useState<Action | null>(null)
-  const [error, setError] = useState<FoundryFailure>()
+  const [busy, setBusy] = useState<FoundryAction | null>(null)
+  const [diagnostic, setDiagnostic] = useState<FoundryDiagnostic>()
+  const error = diagnostic?.failure
   const [status, setStatus] = useState('')
   const [confirm, setConfirm] = useState(false)
   const probe = useRef<string | null>(null)
@@ -88,12 +92,12 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
         if ('state' in result) {
           populate(result.state)
         } else {
-          setError(result.error)
+          setDiagnostic(result.diagnostic ?? { stage: 'configuration', failure: result.error })
         }
       })
       .catch(() => {
         if (active) {
-          setError('storage')
+          setDiagnostic({ stage: 'configuration', failure: 'storage' })
         }
       })
     return () => {
@@ -107,11 +111,11 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
 
   function clearFeedback() {
     setStatus('')
-    setError(undefined)
+    setDiagnostic(undefined)
     setConfirm(false)
   }
 
-  async function run(action: Action) {
+  async function run(action: FoundryAction) {
     if (!state || !api || busy) {
       return
     }
@@ -126,29 +130,47 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       revision: state.revision
     }
     const id = createNonSecureContextUuid()
-    if (action === 'test') {
+    if (action === 'test' || action === 'check') {
       probe.current = id
     }
     const result = await submit(api, action, draft, id)
-    if (action === 'test' && probe.current !== id) {
+    if ((action === 'test' || action === 'check') && probe.current !== id) {
       return
     }
     probe.current = null
     setBusy(null)
     if (!result || 'error' in result) {
-      setError(result?.error ?? 'storage')
+      setDiagnostic(
+        result && 'error' in result
+          ? (result.diagnostic ?? { stage: 'configuration', failure: result.error })
+          : { stage: 'configuration', failure: 'storage' }
+      )
       return
     }
-    if (action !== 'test') {
+    if (action !== 'test' && action !== 'check') {
       populate(result.state)
     }
-    setStatus(
-      action === 'test'
-        ? t('foundry.tested', 'Deployment responded.')
-        : action === 'save'
-          ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
-          : t('foundry.removed', 'Deployment removed. Open a new chat to select another model.')
-    )
+    if (action === 'check') {
+      setStatus(
+        draft.auth.kind === 'entra'
+          ? t(
+              'foundry.checkedEntra',
+              'Azure CLI provided a token. No inference was sent; resource permissions were not verified.'
+            )
+          : t(
+              'foundry.checkedKey',
+              'Configuration looks valid. No inference was sent; the API key was not verified.'
+            )
+      )
+    } else {
+      setStatus(
+        action === 'test'
+          ? t('foundry.tested', 'Inference completed.')
+          : action === 'save'
+            ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
+            : t('foundry.removed', 'Deployment removed. Open a new chat to select another model.')
+      )
+    }
   }
 
   return (
@@ -324,74 +346,25 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
           <p className="text-settings-detail text-muted-foreground">
             {t(
               'foundry.billing',
-              'Testing sends one short prompt and may incur charges. It does not include chat or workspace content.'
+              'Check settings does not send inference. Test deployment sends one short prompt and may incur charges; it does not include chat or workspace content.'
             )}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            {confirm ? (
-              <>
-                <Button
-                  type="button"
-                  ref={(button) => button?.focus({ preventScroll: true })}
-                  variant="destructive"
-                  size="sm"
-                  onClick={(event) => {
-                    event.preventDefault()
-                    void run('remove')
-                  }}
-                >
-                  {t('foundry.confirm', 'Remove connection')}
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirm(false)}>
-                  {t('foundry.cancel', 'Cancel')}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button key="save" type="submit" size="sm" disabled={!state || !!busy}>
-                  {t('foundry.save', 'Save')}
-                </Button>
-                {busy === 'test' ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      if (probe.current) {
-                        void api.cancel(probe.current)
-                      }
-                    }}
-                  >
-                    {t('foundry.stop', 'Cancel test')}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={!state || !!busy}
-                    onClick={() => void run('test')}
-                  >
-                    {t('foundry.test', 'Test deployment')}
-                  </Button>
-                )}
-                {state?.connection && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={!!busy}
-                    onClick={() => setConfirm(true)}
-                  >
-                    {t('foundry.remove', 'Remove')}
-                  </Button>
-                )}
-              </>
-            )}
+            <FoundryActionButtons
+              api={api}
+              busy={busy}
+              state={state}
+              confirm={confirm}
+              setConfirm={setConfirm}
+              probe={probe}
+              run={run}
+              t={t}
+            />
           </div>
           {error ? (
             <p id="foundry-error" role="alert" className="text-settings-detail text-destructive">
               {foundryError(error, t)}
+              {diagnostic && <FoundryDiagnosticDetails diagnostic={diagnostic} t={t} />}
             </p>
           ) : (
             <p role="status" className="text-settings-detail text-muted-foreground">
