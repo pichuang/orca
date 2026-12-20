@@ -10,13 +10,16 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     key: t('foundry.error.key', 'Enter an API key for this resource.'),
     storage: t(
       'foundry.error.storage',
-      'Unlock your OS keychain or replace the API key in Settings.'
+      'Unlock your OS keychain and review and save the connection in Settings.'
     ),
     conflict: t(
       'foundry.error.conflict',
       'The connection changed. Reopen Settings to check the deployment.'
     ),
-    unauthorized: t('foundry.error.unauthorized', 'Check the API key for this resource.'),
+    unauthorized: t(
+      'foundry.error.unauthorized',
+      'Check the API key. If the resource disables API keys, use Microsoft Entra ID.'
+    ),
     'entra-cli': t(
       'foundry.error.entraCli',
       'Install Azure CLI on this computer and make az available on PATH.'
@@ -43,7 +46,7 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     ),
     'entra-role': t(
       'foundry.error.entraRole',
-      'Check the Cognitive Services OpenAI User role on this resource and any network restrictions.'
+      'Check for Cognitive Services OpenAI User or an equivalent data-plane role, and any network restrictions.'
     ),
     'network-acl': t(
       'foundry.error.networkAcl',
@@ -55,7 +58,7 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     ),
     missing: t(
       'foundry.error.missing',
-      'Check the resource URL, deployment name and Responses support.'
+      'Check the resource URL, deployment name and selected API.'
     ),
     removed: t(
       'foundry.error.removed',
@@ -89,7 +92,7 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     'context-length': t('foundry.error.contextLength', 'The request exceeds the context window.'),
     response: t(
       'foundry.error.response',
-      'Unexpected response. Check GPT Responses support for this deployment.'
+      'Unexpected response. Check that the deployment supports the selected API.'
     )
   }
   return failures[error]

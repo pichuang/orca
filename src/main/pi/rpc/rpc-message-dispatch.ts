@@ -1,4 +1,6 @@
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
+import { FoundryError } from '../../model-providers/foundry/foundry-error'
+import { FOUNDRY_COPY } from '../../../shared/host-copy/foundry-host-copy'
 import {
   agentSessionFailureFact,
   providerDiagnostic,
@@ -75,6 +77,7 @@ export async function dispatchPiRpcMessage(
           value,
           {
             signal: input.signal,
+            foundryId: session.foundryId,
             modelApplied: (model) => session.turns.usage.modelInForce(model)
           },
           session.optionProof
@@ -84,10 +87,15 @@ export async function dispatchPiRpcMessage(
         if (session.connection.closed) {
           return exited()
         }
-        if (error instanceof JsonlRpcResponseError) {
+        if (error instanceof JsonlRpcResponseError || error instanceof FoundryError) {
           throw withProviderDiagnostic(
             new AgentSessionOptionRejectedError(error),
-            providerDiagnostic(error.message, 'person')
+            providerDiagnostic(
+              error instanceof FoundryError
+                ? `Microsoft Foundry · ${FOUNDRY_COPY[error.code]}`
+                : error.message,
+              'person'
+            )
           )
         }
         throw new AgentSessionOptionRejectedError(error)

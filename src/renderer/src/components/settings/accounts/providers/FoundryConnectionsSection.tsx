@@ -1,13 +1,15 @@
 import { Cloud } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
+  DEFAULT_FOUNDRY_WIRE,
   FOUNDRY_TOKEN_SCOPES,
   type FoundryApi,
   type FoundryAuth,
   type FoundryFailure,
   type FoundryDraft,
   type FoundryState,
-  type FoundryTokenScope
+  type FoundryTokenScope,
+  type FoundryWire
 } from '../../../../../../shared/model-providers/foundry-connection'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
@@ -15,6 +17,7 @@ import { forgetHostModelCatalogSnapshots } from '@/runtime/native-chat/model-cat
 import { SettingsSearchScope } from '../../section-layout/settings-section-search-context'
 import { matchesSettingsSearch } from '../../search/settings-search'
 import { foundryError } from './foundry-error'
+import { FoundryWireSelect, foundryEndpointPlaceholder } from './FoundryWireSelect'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -51,6 +54,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [state, setState] = useState<FoundryState>()
   const [endpoint, setEndpoint] = useState('')
   const [deployment, setDeployment] = useState('')
+  const [wire, setWire] = useState<FoundryWire>(DEFAULT_FOUNDRY_WIRE)
   const [auth, setAuth] = useState<FoundryAuth['kind']>('api-key')
   const [apiKey, setKey] = useState('')
   const [scope, setScope] = useState<FoundryTokenScope>(FOUNDRY_TOKEN_SCOPES[0])
@@ -64,6 +68,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     setState(next)
     setEndpoint(next.connection?.endpoint ?? '')
     setDeployment(next.connection?.deployment ?? '')
+    setWire(next.connection?.wire ?? DEFAULT_FOUNDRY_WIRE)
     const savedAuth = next.connection?.auth
     setAuth(savedAuth?.kind ?? 'api-key')
     setScope(savedAuth?.kind === 'entra' ? savedAuth.scope : FOUNDRY_TOKEN_SCOPES[0])
@@ -115,6 +120,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     const draft: FoundryDraft = {
       endpoint: endpoint.trim(),
       deployment: deployment.trim(),
+      wire,
       auth:
         auth === 'entra' ? { kind: 'entra', scope } : { kind: 'api-key', apiKey: apiKey.trim() },
       revision: state.revision
@@ -161,7 +167,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
         api
           ? t(
               'foundry.description',
-              'Use one GPT Responses deployment in a new local Pi chat. Requires Pi 1.10 or later.'
+              'Use one Microsoft Foundry deployment in a new local Pi chat. Requires Pi 1.10 or later.'
             )
           : t('foundry.desktop', 'Available only on the local desktop outside WSL.')
       }
@@ -186,7 +192,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 spellCheck={false}
                 value={endpoint}
                 onChange={(event) => setEndpoint(event.target.value)}
-                placeholder={t('foundry.example', 'https://example.services.ai.azure.com')}
+                placeholder={foundryEndpointPlaceholder(wire, t)}
                 aria-invalid={error === 'endpoint'}
                 aria-describedby={error === 'endpoint' ? 'foundry-error' : undefined}
               />
@@ -202,6 +208,14 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}
               />
             </div>
+            <FoundryWireSelect
+              wire={wire}
+              disabled={!state || !!busy}
+              onChange={(selected) => {
+                setWire(selected)
+                clearFeedback()
+              }}
+            />
             <div className="space-y-1">
               <Label htmlFor="foundry-auth">{t('foundry.auth', 'Authentication')}</Label>
               <Select

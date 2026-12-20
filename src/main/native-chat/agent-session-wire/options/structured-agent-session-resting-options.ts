@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
 import { AGENT_MODEL_CATALOG_PICKER_WAIT_MS } from '../../agent-model-catalog/agent-model-catalog-listing-waiters'
 import type { StructuredAgentSessionHostDeps } from '../host/structured-agent-session-host-types'
+import { filterFoundryCatalog } from '../../../model-providers/foundry/connection-store'
 import { agentSessionProviderHandleChainHead } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 import {
   structuredAgentSessionOptionModels,
@@ -40,8 +41,8 @@ export async function readStructuredAgentSessionOptionsAtRest(
   const rules = deps.agents.definition(record.provider)?.restingOptions ?? null
   const readCatalog = async (
     inSessionWorkspace: boolean
-  ): Promise<AgentSessionModelCatalogResult> =>
-    (await deps.modelCatalog
+  ): Promise<AgentSessionModelCatalogResult> => {
+    const catalog = (await deps.modelCatalog
       ?.read({
         ...scope,
         agent: record.provider,
@@ -51,6 +52,8 @@ export async function readStructuredAgentSessionOptionsAtRest(
         ...(inSessionWorkspace ? { inSessionWorkspace: true as const } : {})
       })
       .catch(() => null)) ?? { origin: 'unknown' }
+    return record.provider === 'pi' ? filterFoundryCatalog(catalog) : catalog
+  }
   if (!reader.readsWithoutModel) {
     await deps.modelCatalog?.read({
       ...scope,

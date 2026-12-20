@@ -86,7 +86,7 @@ it('keeps the previous sealed revision on failed rotation and rejects credential
   setSecretStore(fake)
   const id = saved.connection!.id
   const authorize = async () => (await store.resolve(id)).authorize(new AbortController().signal)
-  expect((await authorize()).headers).toEqual({ 'api-key': draft.auth.apiKey })
+  expect(await authorize()).toEqual({ kind: 'api-key', key: draft.auth.apiKey })
   await expect(
     store.prepare({
       ...update,
@@ -142,7 +142,7 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
     scopes.push(scope)
     return { token: `memory-only-${scopes.length}`, expiresAt: Date.now() + 90000 }
   })
-  _resetSecretStoreForTests()
+  setSecretStore(keychain())
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     const draft = {
@@ -158,25 +158,20 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
     const id = saved.connection!.id
     const signal = new AbortController().signal
     const target = await store.resolve(id)
-    const expectedHeaders = { authorization: 'Bearer memory-only-1' }
     expect(
       (await Promise.all([target.authorize(signal), target.authorize(signal)])).map(
-        ({ headers }) => headers
+        (auth) => auth.kind === 'entra' && auth.token
       )
-    ).toEqual([expectedHeaders, expectedHeaders])
+    ).toEqual(['memory-only-1', 'memory-only-1'])
     expect(await readFile(path, 'utf8')).toBe(initialFile)
     expect(JSON.stringify(await store.list())).not.toContain('memory-only-')
     vi.setSystemTime(Date.now() + 31000)
     const refreshed = await target.authorize(signal)
-    expect(refreshed.headers).toEqual({
-      authorization: 'Bearer memory-only-2'
-    })
+    expect(refreshed).toMatchObject({ kind: 'entra', token: 'memory-only-2' })
     if ('onUnauthorized' in refreshed) {
       refreshed.onUnauthorized?.()
     }
-    expect((await target.authorize(signal)).headers).toEqual({
-      authorization: 'Bearer memory-only-3'
-    })
+    expect(await target.authorize(signal)).toMatchObject({ kind: 'entra', token: 'memory-only-3' })
     const updated = await store.save({
       ...draft,
       revision: saved.revision,
@@ -184,9 +179,7 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
     })
     await expect(target.authorize(signal)).rejects.toMatchObject({ code: 'conflict' })
     const current = await store.resolve(id)
-    expect((await current.authorize(signal)).headers).toEqual({
-      authorization: 'Bearer memory-only-4'
-    })
+    expect(await current.authorize(signal)).toMatchObject({ kind: 'entra', token: 'memory-only-4' })
     expect(scopes).toEqual([
       'https://cognitiveservices.azure.com/.default',
       'https://cognitiveservices.azure.com/.default',
@@ -194,10 +187,70 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
       'https://ai.azure.com/.default'
     ])
     expect(await readFile(path, 'utf8')).not.toContain('memory-only-')
+    const updatedFile = await readFile(path, 'utf8')
+    await writeFile(path, updatedFile.replace('example.openai.azure.com', 'other.openai.azure.com'))
+    await expect((await store.resolve(id)).authorize(signal)).rejects.toMatchObject({
+      code: 'storage'
+    })
+    await writeFile(path, updatedFile)
     await store.remove(updated.revision)
     await expect(current.authorize(signal)).rejects.toMatchObject({ code: 'conflict' })
   } finally {
     store.clearTokens()
     vi.useRealTimers()
   }
+})
+
+it('requires explicit approval to reseal legacy Entra metadata and rotates the model ID when its API changes', async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), 'orca-foundry-'))
+  setSecretStore(keychain())
+  const path = join(directory.path, 'connection.json')
+  const id = randomUUID()
+  const revision = randomUUID()
+  const connection = { id, endpoint: 'https://example.openai.azure.com', deployment: 'demo' }
+  const auth = { kind: 'entra', scope: 'https://cognitiveservices.azure.com/.default' } as const
+  await writeFile(path, JSON.stringify({ schemaVersion: 1, revision, entry: { connection, auth } }))
+  const store = new FoundryStore(path)
+  expect((await store.list()).connection).toMatchObject({ id, wire: 'openai-responses' })
+  await expect(
+    (await store.resolve(id)).authorize(new AbortController().signal)
+  ).rejects.toMatchObject({ code: 'storage' })
+  const next = await store.save({
+    endpoint: connection.endpoint,
+    deployment: connection.deployment,
+    auth,
+    revision,
+    wire: 'openai-chat-completions'
+  })
+  expect(next.connection?.id).not.toBe(id)
+  await expect(store.resolve(id)).rejects.toMatchObject({ code: 'removed' })
+  expect(await store.available()).toMatchObject({ wire: 'openai-chat-completions' })
+})
+
+it('binds Claude Messages to the configured Foundry resource without guessing another host', async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), 'orca-foundry-'))
+  const store = new FoundryStore(join(directory.path, 'connection.json'))
+  const draft = {
+    wire: 'anthropic-messages',
+    deployment: 'claude-demo',
+    auth: { kind: 'api-key', apiKey: 'example' },
+    revision: null
+  }
+  for (const endpoint of [
+    'https://example.openai.azure.com',
+    'https://example.services.ai.azure.com/openai/v1',
+    'https://example.services.ai.azure.com/anthropic/v1/messages?version=2023-06-01'
+  ]) {
+    await expect(store.prepareTest({ ...draft, endpoint })).rejects.toMatchObject({
+      code: 'endpoint'
+    })
+  }
+  const { target } = await store.prepareTest({
+    ...draft,
+    endpoint: 'https://example.services.ai.azure.com/anthropic/v1/messages'
+  })
+  expect(target).toMatchObject({
+    endpoint: 'https://example.services.ai.azure.com',
+    wire: 'anthropic-messages'
+  })
 })

@@ -3,7 +3,8 @@ import { HOST_COPY } from '../../../shared/host-copy/host-copy'
 import '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
 import { issueFoundryRequest } from '../../model-providers/foundry/request-bridge'
-import { FOUNDRY_PROVIDER, FOUNDRY_REQUEST } from '../managed-extensions/foundry-provider-source'
+import { FOUNDRY_PROVIDER } from '../../../shared/model-providers/foundry-connection'
+import { FOUNDRY_REQUEST } from '../managed-extensions/foundry-provider-source'
 import {
   AgentSessionPromptAnswerRejectedError,
   AgentSessionPromptUnavailableError

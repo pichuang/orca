@@ -3,9 +3,11 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { once } from 'node:events'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
+import type { FoundryWire } from '../../../shared/model-providers/foundry-connection'
 import type { FoundryStore } from './connection-store'
 import { FoundryError } from './foundry-error'
-import { classifyFailure, requestResponses } from './openai-v1'
+import { classifyFailure, requestFoundry } from './inference'
+import { anthropicPayload } from './anthropic-messages'
 
 const payload = lazyZodSchema(() =>
   z.object({
@@ -32,7 +34,36 @@ const payload = lazyZodSchema(() =>
   })
 )
 
-async function parseRequest(req: IncomingMessage, id: string) {
+const chatPayload = lazyZodSchema(() =>
+  z.object({
+    model: z.uuid(),
+    stream: z.literal(true),
+    messages: z.array(
+      z.looseObject({ role: z.enum(['system', 'developer', 'user', 'assistant', 'tool']) })
+    ),
+    tools: z.array(z.looseObject({ type: z.literal('function') })).optional(),
+    tool_choice: z
+      .union([
+        z.enum(['auto', 'none', 'required']),
+        z.strictObject({
+          type: z.literal('function'),
+          function: z.strictObject({ name: z.string() })
+        })
+      ])
+      .optional(),
+    stream_options: z.strictObject({ include_usage: z.literal(true) }).optional(),
+    max_completion_tokens: z.number().int().positive().max(8192).optional(),
+    temperature: z.number().min(0).max(2).optional()
+  })
+)
+
+const schemas = {
+  'openai-responses': payload,
+  'openai-chat-completions': chatPayload,
+  'anthropic-messages': anthropicPayload
+}
+
+async function parseRequest(req: IncomingMessage, id: string, wire: FoundryWire) {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
@@ -48,10 +79,11 @@ async function parseRequest(req: IncomingMessage, id: string) {
   } catch {
     throw new FoundryError('invalid')
   }
-  const value = payload.safeParse(body)
+  const value = schemas[wire].safeParse(body)
   if (!value.success || value.data.model !== id) {
     throw new FoundryError('invalid')
   }
+
   return value.data
 }
 
@@ -73,7 +105,7 @@ export async function issueFoundryRequest(
     if (
       claimed ||
       req.method !== 'POST' ||
-      req.url !== '/responses' ||
+      req.url !== '/inference' ||
       req.headers.origin ||
       presented.length !== expected.length ||
       !timingSafeEqual(presented, expected)
@@ -86,9 +118,9 @@ export async function issueFoundryRequest(
     server.close()
     res.once('close', () => stop.abort())
     async function forward() {
-      const params = await parseRequest(req, id)
       const target = await store.resolve(id)
-      const body = await requestResponses(target, params, signal)
+      const params = await parseRequest(req, id, target.wire)
+      const body = await requestFoundry(target, params, signal)
       res.writeHead(200, { 'content-type': 'text/event-stream', connection: 'close' })
       for await (const bytes of body) {
         if (!res.write(bytes)) {

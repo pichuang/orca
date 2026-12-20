@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import type { FoundryFailure } from '../../../shared/model-providers/foundry-connection'
+import type {
+  FoundryFailure,
+  FoundryWire
+} from '../../../shared/model-providers/foundry-connection'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { mainSessionFetch } from '../../network/main-session-fetch'
 import type { FoundryStore, FoundryTarget } from './connection-store'
@@ -12,7 +15,11 @@ const statuses: Record<number, FoundryFailure> = {
 
 const upstreamError = lazyZodSchema(() =>
   z.object({
-    error: z.object({ code: z.string().optional(), message: z.string().optional() })
+    error: z.object({
+      code: z.string().optional(),
+      type: z.string().optional(),
+      message: z.string().optional()
+    })
   })
 )
 
@@ -31,7 +38,7 @@ async function readJson(body: ReadableStream<Uint8Array>): Promise<unknown> {
 
 async function classifyResponse(response: Response, entra: boolean): Promise<FoundryFailure> {
   const { status, body } = response
-  if ((status === 400 || status === 403) && body) {
+  if ((status === 400 || status === 403 || (status === 401 && entra)) && body) {
     // Use allowlisted error signals only, never the upstream text as display copy.
     const parsed = upstreamError.safeParse(await readJson(body).catch(() => undefined))
     const code = parsed.data?.error.code?.toLowerCase()
@@ -40,10 +47,19 @@ async function classifyResponse(response: Response, entra: boolean): Promise<Fou
       if (code === 'context_length_exceeded') {
         return 'context-length'
       }
+      if (
+        parsed.data?.error.type === 'invalid_request_error' &&
+        /^prompt is too long\b/i.test(message)
+      ) {
+        return 'context-length'
+      }
       if (code === 'content_filter' || code === 'responsibleaipolicyviolation') {
         return 'content-filter'
       }
       return 'bad-request'
+    }
+    if (status === 401 && code === 'permissiondenied') {
+      return 'entra-role'
     }
     if (
       code === 'publicnetworkaccessdisabled' ||
@@ -104,27 +120,41 @@ export function classifyFailure(error: unknown, signal: AbortSignal): FoundryFai
   return 'network'
 }
 
-export async function requestResponses(
+export async function requestFoundry(
   target: FoundryTarget,
   payload: Record<string, unknown>,
   signal: AbortSignal
 ) {
   const auth = await target.authorize(signal)
   signal.throwIfAborted()
-  const response = await mainSessionFetch(`${target.endpoint}/openai/v1/responses`, {
+  const anthropic = target.wire === 'anthropic-messages'
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (anthropic) {
+    headers['anthropic-version'] = '2023-06-01'
+  }
+  if (auth.kind === 'entra') {
+    headers.authorization = `Bearer ${auth.token}`
+  } else {
+    headers[anthropic ? 'x-api-key' : 'api-key'] = auth.key
+  }
+  const response = await mainSessionFetch(`${target.endpoint}${paths[target.wire]}`, {
     method: 'POST',
     redirect: 'manual',
     signal,
-    headers: { 'content-type': 'application/json', ...auth.headers },
-    body: JSON.stringify({ ...payload, model: target.deployment, store: false })
+    headers,
+    body: JSON.stringify({
+      ...payload,
+      model: target.deployment,
+      ...(anthropic ? {} : { store: false })
+    })
   })
   if (!response.ok || !response.body) {
     const { status } = response
-    if (status === 401 && 'onUnauthorized' in auth) {
+    const retryAfter = status === 429 ? response.headers.get('retry-after') : null
+    const reason = await classifyResponse(response, auth.kind === 'entra')
+    if (reason === 'entra-unauthorized' && auth.kind === 'entra') {
       auth.onUnauthorized?.()
     }
-    const retryAfter = status === 429 ? response.headers.get('retry-after') : null
-    const reason = await classifyResponse(response, 'authorization' in auth.headers)
     signal.throwIfAborted()
     throw new FoundryError(
       reason,
@@ -135,22 +165,45 @@ export async function requestResponses(
   return response.body
 }
 
+const paths: Record<FoundryWire, string> = {
+  'openai-responses': '/openai/v1/responses',
+  'openai-chat-completions': '/openai/v1/chat/completions',
+  'anthropic-messages': '/anthropic/v1/messages'
+}
+
+const probeMessages = [{ role: 'user', content: 'Reply OK' }]
+const probes = {
+  'openai-responses': {
+    request: { input: 'Reply OK', max_output_tokens: 32, stream: false },
+    response: lazyZodSchema(() => z.object({ status: z.enum(['completed', 'incomplete']) }))
+  },
+  'openai-chat-completions': {
+    request: { messages: probeMessages, max_completion_tokens: 32, stream: false },
+    response: lazyZodSchema(() =>
+      z.object({
+        choices: z.array(z.object({ finish_reason: z.enum(['stop', 'length']) })).min(1)
+      })
+    )
+  },
+  'anthropic-messages': {
+    request: { messages: probeMessages, max_tokens: 32, stream: false },
+    response: lazyZodSchema(() =>
+      z.object({
+        type: z.literal('message'),
+        stop_reason: z.enum(['end_turn', 'max_tokens', 'stop_sequence'])
+      })
+    )
+  }
+}
+
 export async function testDeployment(store: FoundryStore, input: unknown, signal: AbortSignal) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
   const draft = await store.prepareTest(input)
   try {
-    const body = await requestResponses(
-      draft.target,
-      { input: 'Reply OK', max_output_tokens: 32, stream: false },
-      timeout
-    )
+    const probe = probes[draft.target.wire]
+    const body = await requestFoundry(draft.target, probe.request, timeout)
     const result = await readJson(body)
-    if (
-      !result ||
-      typeof result !== 'object' ||
-      !('status' in result) ||
-      (result.status !== 'completed' && result.status !== 'incomplete')
-    ) {
+    if (!probe.response.safeParse(result).success) {
       throw new FoundryError('response')
     }
     const state = await store.list()

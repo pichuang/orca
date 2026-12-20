@@ -89,7 +89,7 @@ export const readAzureCliToken: FoundryTokenSource = async (scope, signal) => {
   })
   signal.throwIfAborted()
   if (result.timedOut) {
-    throw new FoundryError('timeout')
+    throw new FoundryError('entra-token')
   }
   if (result.outputTruncated) {
     throw new FoundryError('entra-token')
