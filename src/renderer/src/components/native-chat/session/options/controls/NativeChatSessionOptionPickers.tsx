@@ -38,6 +38,7 @@ import {
 import type { NativeChatHarnessSwitchControl } from '../structured/use-native-chat-harness-switch'
 import { isAgentSessionProviderSwitchReleased } from '../../../../../../../shared/agent-session/lifecycle/provider-switch/agent-session-provider-switch-release'
 import { useNativeChatViewGuard } from '../../../pane/ownership/native-chat-view-memory'
+import { foundryUnavailabilityLabel } from './foundry-model-catalog-filter'
 
 export type NativeChatSessionOptionPickersProps = {
   surface: SessionOptionsSurface | null
@@ -148,10 +149,11 @@ function SessionOptionPopover(props: {
   const targetSelection = harnessSwitch?.pickedTargetSelection
   const shownAgent = harnessSwitch ? harnessSwitch.selectedAgent : null
   const shownAgentLabel = shownAgent ? structuredAgentLabel(shownAgent) : null
-  const modelLabel =
+  const modelLabel = foundryUnavailabilityLabel(
     harnessSwitch?.targetModelLabel ??
-    targetSelection?.options?.model ??
-    (pendingSwitch ? (pendingSwitch.model ?? shownAgentLabel ?? liveModelLabel) : liveModelLabel)
+      targetSelection?.options?.model ??
+      (pendingSwitch ? (pendingSwitch.model ?? shownAgentLabel ?? liveModelLabel) : liveModelLabel)
+  )
   const liveOptionsLabel = nativeChatOptionValuesLabel(options, say)
   const optionsLabel = harnessSwitch
     ? harnessSwitchOptionsLabel(pendingSwitch, liveOptionsLabel, say)

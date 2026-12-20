@@ -1,4 +1,5 @@
 import { FOUNDRY_PROVIDER } from '../../../../../../../shared/model-providers/foundry-connection'
+import { translate } from '@/i18n/i18n'
 import type { AgentSessionModelOption } from '../../../../../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import type { AgentPickerEntry } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker'
 import type { SessionOptionDescriptor } from '../../../../../../../shared/native-chat/input/native-chat-session-options'
@@ -8,18 +9,22 @@ import {
 } from '../../../../../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
 
 export function foundryUnavailabilityLabel(label: string): string {
-  return label.startsWith('Orca Foundry ') ? 'Microsoft Foundry · unavailable deployment' : label
+  return label.startsWith('Orca Foundry ') ||
+    label.startsWith(`${FOUNDRY_PROVIDER}/`) ||
+    label === 'Microsoft Foundry · unavailable deployment'
+    ? translate(
+        'components.native-chat.composer.foundryUnavailable',
+        'Microsoft Foundry · unavailable deployment'
+      )
+    : label
 }
 
 export function filterRunningFoundryCatalog(
   models: readonly AgentSessionModelOption[],
-  currentValue: string
+  allowed: ReadonlySet<string>
 ): AgentSessionModelOption[] {
-  if (!currentValue.startsWith(`${FOUNDRY_PROVIDER}/`)) {
-    return [...models]
-  }
   return models.filter(
-    (model) => !model.id.startsWith(`${FOUNDRY_PROVIDER}/`) || model.id === currentValue
+    (model) => !model.id.startsWith(`${FOUNDRY_PROVIDER}/`) || allowed.has(model.id)
   )
 }
 
@@ -37,12 +42,21 @@ export function mergeLiveFoundryActiveCatalog(
   }
   const currentValue = liveModel.fallbackModel ?? liveModel.kind.currentValue ?? ''
   const foundryCurrent = currentValue.startsWith(`${FOUNDRY_PROVIDER}/`)
-  if (foundryCurrent && entry.catalog.origin !== 'unknown') {
+  const liveFoundryIds = new Set(
+    liveModel.kind.choices
+      .filter((choice) => choice.value.startsWith(`${FOUNDRY_PROVIDER}/`))
+      .map((choice) => choice.value)
+  )
+  if (foundryCurrent) {
+    liveFoundryIds.clear()
+    liveFoundryIds.add(currentValue)
+  }
+  if (entry.agent === 'pi' && entry.catalog.origin !== 'unknown') {
     entry = {
       ...entry,
       catalog: {
         ...entry.catalog,
-        models: filterRunningFoundryCatalog(entry.catalog.models, currentValue)
+        models: filterRunningFoundryCatalog(entry.catalog.models, liveFoundryIds)
       }
     }
   }

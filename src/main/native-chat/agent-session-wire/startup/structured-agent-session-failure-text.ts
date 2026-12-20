@@ -33,6 +33,8 @@ import { findInErrorChain } from '../../../provider-process/provider-error-chain
 import { argumentProblemOf } from '../../agent-launch/structured-agent-arguments-error'
 import { agentCliInstallationProblemOf } from '../../agent-launch/agent-cli-installation-error'
 import { agentCliInstallationFacts } from '../../../../shared/agent-launch/catalog/agent-cli-installation-problem'
+import { FoundryError } from '../../../model-providers/foundry/foundry-error'
+import { FOUNDRY_COPY } from '../../../../shared/host-copy/foundry-host-copy'
 
 const TYPED_START_REFUSALS = [
   'savedConversationMissing',
@@ -138,6 +140,14 @@ export function startupAcquisitionRefusal(
 export function providerStartupFailureFact(cause?: unknown): SubmissionRejectionFact {
   if (providerOutcomeLost(cause)) {
     return agentSessionFailureFact('hostFault')
+  }
+  const removedFoundry = findInErrorChain(cause, (error) =>
+    error instanceof FoundryError && error.code === 'removed' ? error : undefined
+  )
+  if (removedFoundry) {
+    return agentSessionFailureFact('providerRejected', {
+      detail: providerDiagnostic(`Microsoft Foundry · ${FOUNDRY_COPY.removed}`, 'person')
+    })
   }
   cause = startupAcquisitionRefusal(cause) ?? cause
   const installation = agentCliInstallationProblemOf(cause)

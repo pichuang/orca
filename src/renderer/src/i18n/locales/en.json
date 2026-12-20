@@ -23525,6 +23525,7 @@
         "speed": "Speed",
         "thinking": "Thinking",
         "sessionOptions": "Session options",
+        "foundryUnavailable": "Microsoft Foundry · unavailable deployment",
         "chooseInAgentPicker": "Choose in agent picker…",
         "searchModels": "Search models…",
         "noModelsMatch": "No models match your search.",

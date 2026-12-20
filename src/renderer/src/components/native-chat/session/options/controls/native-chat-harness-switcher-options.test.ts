@@ -267,6 +267,29 @@ describe('buildHarnessSwitcherChatEntries', () => {
       'orca-foundry/deployment-a',
       'anthropic/sonnet'
     ])
+
+    const switchedModel: SessionOptionDescriptor = {
+      ...livePiModel,
+      kind: {
+        type: 'select',
+        currentValue: 'anthropic/sonnet',
+        choices: [
+          { value: 'orca-foundry/deployment-a', label: 'Microsoft Foundry · deployment-a' },
+          { value: 'anthropic/sonnet', label: 'Sonnet' }
+        ]
+      }
+    }
+    const [switched] = buildHarnessSwitcherChatEntries(
+      [stalePiEntry],
+      'pi',
+      'pi',
+      undefined,
+      switchedModel
+    )
+    expect(agentPickerModels(switched!, 'chat').map((model) => model.id)).toEqual([
+      'orca-foundry/deployment-a',
+      'anthropic/sonnet'
+    ])
   })
 
   it('names an unavailable restarted Foundry chat without exposing an internal id', () => {

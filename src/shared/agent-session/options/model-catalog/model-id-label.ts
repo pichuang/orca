@@ -1,4 +1,5 @@
 import { parseDshModelTuple } from './dsh-model-id'
+import { FOUNDRY_PROVIDER } from '../../../model-providers/foundry-connection'
 
 // Keep renderer session-option labels independent of the commit-message agent registry.
 export function labelFromModelId(id: string): string {
@@ -36,6 +37,9 @@ export function labelFromModelId(id: string): string {
 
 /** Names a model the agent did not list (a chat's own or saved model) like that agent's listed rows, keeping its date so a pinned snapshot stays distinct from the listed model. */
 export function unlistedModelLabel(agent: string, modelId: string): string {
+  if (agent === 'pi' && modelId.startsWith(`${FOUNDRY_PROVIDER}/`)) {
+    return 'Microsoft Foundry · unavailable deployment'
+  }
   const label = labelFromModelId(modelId)
   return agent === 'claude' ? withoutClaudeVendor(label) : label
 }

@@ -17,8 +17,6 @@ import { AgentSessionOptionRejectedError } from '../../native-chat/agent-session
 import { applyPiRpcSessionOption } from './options/rpc-options'
 import { PiRpcPromptError, preparePiRpcPrompt, type PiRpcPrompt } from './prompts/rpc-prompt'
 import type { PiRpcSession, PiRpcSessionDeps } from './rpc-session'
-import { piRpcStateSchema } from './rpc-protocol'
-import { FOUNDRY_PROVIDER } from '../../../shared/model-providers/foundry-connection'
 
 type DispatchInput = Parameters<StructuredAgentSessionAdapter['dispatch']>[0]
 
@@ -110,27 +108,6 @@ export async function dispatchPiRpcMessage(
   input.signal?.throwIfAborted()
   if (!isCurrent() || session.connection.closed) {
     return exited()
-  }
-  const state = piRpcStateSchema.safeParse(
-    await waitForPromiseWithSignal(
-      session.connection.request('get_state', {}, { timeoutMs: 2_000 }),
-      input.signal
-    )
-  )
-  if (
-    state.success &&
-    state.data.model?.provider === FOUNDRY_PROVIDER &&
-    state.data.model.id !== session.foundryId
-  ) {
-    return {
-      state: 'rejected',
-      ...agentSessionFailureWords(
-        agentSessionFailureFact('providerRejected', {
-          detail: providerDiagnostic(`Microsoft Foundry · ${FOUNDRY_COPY.removed}`, 'person')
-        }),
-        { agentName: 'Pi', surface: 'rejection' }
-      )
-    }
   }
   return submitPiRpcPrompt(session, input, prompt)
 }

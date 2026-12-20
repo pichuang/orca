@@ -9,6 +9,7 @@ import {
 } from '../../../shared/model-providers/foundry-connection'
 import type { AgentCliVersionCheck } from '../../agent-launch/preflight/agent-cli-version-probe'
 import { availableFoundryConnection } from '../../model-providers/foundry/connection-store'
+import { FoundryError } from '../../model-providers/foundry/foundry-error'
 import type { StructuredAgentLaunchBasis } from '../../runtime/agent-session/launch/structured-agent-launch-composition'
 import { writePiExtensionFile } from '../rpc/launch/pi-extension-file'
 
@@ -164,7 +165,7 @@ export async function piFoundryLaunch(
     selected?.startsWith(`${FOUNDRY_PROVIDER}/`) &&
     (!foundry || selected !== `${FOUNDRY_PROVIDER}/${foundry.id}`)
   ) {
-    throw new Error(FOUNDRY_COPY.removed)
+    throw new FoundryError('removed')
   }
   return foundry ? { foundry } : {}
 }
