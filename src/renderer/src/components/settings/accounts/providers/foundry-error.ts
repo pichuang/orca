@@ -1,6 +1,9 @@
 import { FOUNDRY_COPY } from '../../../../../../shared/host-copy/foundry-host-copy'
 import type { Translate } from '@/i18n/use-translate'
-import type { FoundryFailure } from '../../../../../../shared/model-providers/foundry-connection'
+import type {
+  FoundryDiagnosticStage,
+  FoundryFailure
+} from '../../../../../../shared/model-providers/foundry-connection'
 
 export function foundryError(error: FoundryFailure, t: Translate) {
   const failures: Record<FoundryFailure, string> = {
@@ -18,7 +21,7 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     ),
     unauthorized: t(
       'foundry.error.unauthorized',
-      'Check the API key. If the resource disables API keys, use Microsoft Entra ID.'
+      'Check the endpoint and deployment, then whether the resource allows API-key authentication, then verify the key. This 401 does not confirm that key authentication is disabled.'
     ),
     'entra-cli': t(
       'foundry.error.entraCli',
@@ -42,11 +45,19 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     ),
     'entra-unauthorized': t(
       'foundry.error.entraUnauthorized',
-      'Check your Azure CLI account, resource tenant and token scope.'
+      'Check Azure CLI sign-in and tenant, then verify the token scope and data-plane role. This 401 does not confirm the cause.'
     ),
     'entra-role': t(
       'foundry.error.entraRole',
-      'Check for Cognitive Services OpenAI User or an equivalent data-plane role, and any network restrictions.'
+      'The service reported PermissionDenied. Check for Cognitive Services OpenAI User or an equivalent data-plane role.'
+    ),
+    'entra-forbidden': t(
+      'foundry.error.entraForbidden',
+      'The cause of this 403 is unconfirmed. Check the resource and deployment, then the data-plane role, then network restrictions.'
+    ),
+    'local-auth-disabled': t(
+      'foundry.error.localAuthDisabled',
+      'The service explicitly rejected key-based authentication. Use Microsoft Entra ID for this resource.'
     ),
     'network-acl': t(
       'foundry.error.networkAcl',
@@ -54,7 +65,7 @@ export function foundryError(error: FoundryFailure, t: Translate) {
     ),
     forbidden: t(
       'foundry.error.forbidden',
-      'Check API key access and network restrictions on the resource.'
+      'The cause of this 403 is unconfirmed. Check the resource and deployment, then API-key access, then network restrictions.'
     ),
     missing: t(
       'foundry.error.missing',
@@ -71,7 +82,10 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'foundry.error.timeout',
       'The request took too long. Check usage before trying again.'
     ),
-    cancelled: t('foundry.error.cancelled', 'Request cancelled. The request may still be billed.'),
+    cancelled: t(
+      'foundry.error.cancelled',
+      'Operation cancelled. If inference had started, it may still be billed.'
+    ),
     network: t('foundry.error.network', 'Check the network connection from this computer.'),
     server: t(
       'foundry.error.server',
@@ -90,6 +104,10 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'Foundry blocked the request under its content policy.'
     ),
     'context-length': t('foundry.error.contextLength', 'The request exceeds the context window.'),
+    incomplete: t(
+      'foundry.error.incomplete',
+      'The deployment responded, but did not complete the request.'
+    ),
     response: t(
       'foundry.error.response',
       'Unexpected response. Check that the deployment supports the selected API.'
@@ -102,8 +120,15 @@ export function foundryChatDetail(detail: string | undefined, t: Translate) {
   if (!detail?.startsWith('Microsoft Foundry · ')) {
     return detail
   }
+  const diagnostic =
+    /(?:\. Diagnostic: stage=(configuration|authentication|network|inference|response)(?:; request-id=([A-Za-z0-9][A-Za-z0-9._:-]{0,127}))?)?$/.exec(
+      detail
+    )
+  const cleanDetail = diagnostic ? detail.slice(0, diagnostic.index) : detail
   const match =
-    /^Microsoft Foundry · (?:HTTP(\d{3}) )?(.+?)(?:\. Retry after (\d{1,6})s)?\.?$/.exec(detail)
+    /^Microsoft Foundry · (?:HTTP(\d{3}) )?(.+?)(?:\. Retry after (\d{1,6})s)?\.?$/.exec(
+      cleanDetail
+    )
   if (!match) {
     return detail
   }
@@ -113,7 +138,22 @@ export function foundryChatDetail(detail: string | undefined, t: Translate) {
       const wait = match[3]
         ? t('foundry.wait', 'Try again in {{seconds}} seconds.', { seconds: match[3] })
         : ''
-      return [`${t('foundry.brand', 'Microsoft Foundry')}${status}`, foundryError(key, t), wait]
+      const stage =
+        diagnostic?.[1] && isStage(diagnostic[1])
+          ? t('foundry.diagnosticStage', 'Stage: {{stage}}', {
+              stage: foundryStage(diagnostic[1], t)
+            })
+          : ''
+      const requestId = diagnostic?.[2]
+        ? t('foundry.requestId', 'Request ID: {{id}}', { id: diagnostic[2] })
+        : ''
+      return [
+        `${t('foundry.brand', 'Microsoft Foundry')}${status}`,
+        foundryError(key, t),
+        wait,
+        stage,
+        requestId
+      ]
         .filter(Boolean)
         .join(' ')
         .replace(/[.。]$/, '')
@@ -121,6 +161,22 @@ export function foundryChatDetail(detail: string | undefined, t: Translate) {
   }
   return detail
 }
+
+export function foundryStage(stage: FoundryDiagnosticStage, t: Translate) {
+  const labels: Record<FoundryDiagnosticStage, string> = {
+    configuration: t('foundry.stage.configuration', 'Configuration'),
+    authentication: t('foundry.stage.authentication', 'Authentication'),
+    network: t('foundry.stage.network', 'Network'),
+    inference: t('foundry.stage.inference', 'Inference'),
+    response: t('foundry.stage.response', 'Response')
+  }
+  return labels[stage]
+}
+
 function isFailure(value: string): value is FoundryFailure {
   return Object.hasOwn(FOUNDRY_COPY, value)
+}
+
+function isStage(value: string): value is FoundryDiagnosticStage {
+  return ['configuration', 'authentication', 'network', 'inference', 'response'].includes(value)
 }

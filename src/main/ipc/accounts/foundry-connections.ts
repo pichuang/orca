@@ -4,12 +4,16 @@ import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment
 import type { IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import type {
+  FoundryDiagnostic,
   FoundryResult,
   FoundryState
 } from '../../../shared/model-providers/foundry-connection'
 import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
 import { FoundryError } from '../../model-providers/foundry/foundry-error'
-import { testDeployment } from '../../model-providers/foundry/inference'
+import {
+  checkDeploymentConfiguration,
+  testDeployment
+} from '../../model-providers/foundry/inference'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import { isFullTrustUIRendererMainFrame } from '../ui'
 
@@ -30,17 +34,24 @@ async function retireLegacyExtensions() {
 export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
   const store = desktopFoundryStore()
   const tests = new Map<number, { id: string; controller: AbortController }>()
+  function failure(error: unknown): FoundryResult {
+    const diagnostic =
+      error instanceof FoundryError
+        ? error.diagnostic()
+        : ({ stage: 'configuration', failure: 'storage' } satisfies FoundryDiagnostic)
+    return { error: diagnostic.failure, diagnostic }
+  }
   async function run(
     event: IpcMainInvokeEvent,
     action: () => Promise<FoundryState>
   ): Promise<FoundryResult> {
     if (!isFullTrustUIRendererMainFrame(event)) {
-      return { error: 'forbidden' }
+      return failure(new FoundryError('forbidden'))
     }
     try {
       return { state: await action() }
     } catch (error) {
-      return { error: error instanceof FoundryError ? error.code : 'storage' }
+      return failure(error)
     }
   }
   async function change(action: () => Promise<FoundryState>) {
@@ -67,8 +78,13 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
       test.controller.abort()
     }
   })
-  ipc.handle('foundry:test', (event, input: unknown, raw: unknown) =>
-    run(event, async () => {
+  async function runProbe(
+    event: IpcMainInvokeEvent,
+    input: unknown,
+    raw: unknown,
+    action: typeof testDeployment
+  ) {
+    return run(event, async () => {
       const parsed = z.uuid().safeParse(raw)
       if (!parsed.success) {
         throw new FoundryError('invalid')
@@ -89,7 +105,7 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
       event.sender.once('destroyed', cancel)
       event.sender.on('did-start-navigation', navigate)
       try {
-        return await testDeployment(store, input, controller.signal)
+        return await action(store, input, controller.signal)
       } finally {
         event.sender.off('destroyed', cancel)
         event.sender.off('did-start-navigation', navigate)
@@ -98,5 +114,11 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
         }
       }
     })
+  }
+  ipc.handle('foundry:check', (event, input: unknown, id: unknown) =>
+    runProbe(event, input, id, checkDeploymentConfiguration)
+  )
+  ipc.handle('foundry:test', (event, input: unknown, id: unknown) =>
+    runProbe(event, input, id, testDeployment)
   )
 }

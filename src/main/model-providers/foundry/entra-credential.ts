@@ -81,6 +81,14 @@ export const readAzureCliToken: FoundryTokenSource = async (scope, signal) => {
     terminationBarrier: shim
   }).catch((error: unknown) => {
     // Neither CLI output stream may cross the host boundary, including through Error.cause.
+    if (signal.aborted) {
+      throw new FoundryError(
+        signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled',
+        undefined,
+        undefined,
+        'authentication'
+      )
+    }
     throw new FoundryError(
       error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT'
         ? 'entra-cli'

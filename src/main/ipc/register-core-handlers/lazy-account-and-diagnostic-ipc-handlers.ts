@@ -57,7 +57,14 @@ const COPILOT_ACCOUNT_CHANNELS = ['copilotAccounts:getStatus'] as const
 
 export function registerLazyAccountAndDiagnosticIpcHandlers(rateLimits: RateLimitService): void {
   registerLazyIpcHandleGroup(
-    ['foundry:list', 'foundry:save', 'foundry:remove', 'foundry:test', 'foundry:cancel'],
+    [
+      'foundry:list',
+      'foundry:save',
+      'foundry:remove',
+      'foundry:check',
+      'foundry:test',
+      'foundry:cancel'
+    ],
     async (ipc) => {
       const { registerFoundryHandlers } = await import('../accounts/foundry-connections')
       registerFoundryHandlers(ipc)

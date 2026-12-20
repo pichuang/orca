@@ -5,6 +5,7 @@ export const foundryApi: FoundryApi = {
   list: () => ipcRenderer.invoke('foundry:list'),
   save: (input) => ipcRenderer.invoke('foundry:save', input),
   remove: (revision) => ipcRenderer.invoke('foundry:remove', revision),
+  check: (input, id) => ipcRenderer.invoke('foundry:check', input, id),
   test: (input, id) => ipcRenderer.invoke('foundry:test', input, id),
   cancel: (id) => ipcRenderer.invoke('foundry:cancel', id)
 }
