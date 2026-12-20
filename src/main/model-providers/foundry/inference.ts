@@ -201,7 +201,8 @@ export async function testDeployment(
     }
     if (
       ('status' in parsed.data && parsed.data.status === 'incomplete') ||
-      ('choices' in parsed.data && parsed.data.choices.some((choice) => choice.finish_reason === 'length')) ||
+      ('choices' in parsed.data &&
+        parsed.data.choices.some((choice) => choice.finish_reason === 'length')) ||
       ('stop_reason' in parsed.data && parsed.data.stop_reason === 'max_tokens')
     ) {
       throw new FoundryError('incomplete')
