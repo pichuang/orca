@@ -1,3 +1,5 @@
+import type { FoundryDeploymentDiscoveryApi } from './foundry-deployment-discovery'
+
 export const FOUNDRY_TOKEN_SCOPES = [
   'https://cognitiveservices.azure.com/.default',
   'https://ai.azure.com/.default'
@@ -65,4 +67,5 @@ export type FoundryApi = {
   remove(revision: string): Promise<FoundryResult>
   test(input: FoundryDraft, id: string): Promise<FoundryResult>
   cancel(id: string): Promise<void>
+  discovery?: FoundryDeploymentDiscoveryApi
 }

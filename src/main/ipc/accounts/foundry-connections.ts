@@ -10,6 +10,11 @@ import type {
 import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
 import { FoundryError } from '../../model-providers/foundry/foundry-error'
 import { testDeployment } from '../../model-providers/foundry/openai-v1'
+import {
+  discoverFoundryDeployments,
+  FoundryDiscoveryError,
+  listFoundrySubscriptions
+} from '../../model-providers/foundry/deployment-discovery'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import { isFullTrustUIRendererMainFrame } from '../ui'
 
@@ -30,6 +35,7 @@ async function retireLegacyExtensions() {
 export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
   const store = desktopFoundryStore()
   const tests = new Map<number, { id: string; controller: AbortController }>()
+  const discoveries = new Map<number, AbortController>()
   async function run(
     event: IpcMainInvokeEvent,
     action: () => Promise<FoundryState>
@@ -52,6 +58,62 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
     return state
   }
   ipc.handle('foundry:list', (event) => run(event, () => store.list()))
+  async function discover(
+    event: IpcMainInvokeEvent,
+    action: (signal: AbortSignal) => Promise<unknown>
+  ) {
+    if (!isFullTrustUIRendererMainFrame(event)) {
+      return { error: 'forbidden' }
+    }
+    const owner = event.sender.id
+    discoveries.get(owner)?.abort()
+    const controller = new AbortController()
+    discoveries.set(owner, controller)
+    const cancel = () => controller.abort()
+    const navigate = ({
+      isMainFrame,
+      isSameDocument
+    }: Electron.WebContentsDidStartNavigationEventParams) => {
+      if (isMainFrame && !isSameDocument) {
+        cancel()
+      }
+    }
+    event.sender.once('destroyed', cancel)
+    event.sender.on('did-start-navigation', navigate)
+    try {
+      return await action(controller.signal)
+    } catch (error) {
+      if (error instanceof FoundryDiscoveryError) {
+        return { error: error.code }
+      }
+      if (controller.signal.aborted) {
+        return { error: 'cancelled' }
+      }
+      return { error: 'response' }
+    } finally {
+      event.sender.off('destroyed', cancel)
+      event.sender.off('did-start-navigation', navigate)
+      if (discoveries.get(owner) === controller) {
+        discoveries.delete(owner)
+      }
+    }
+  }
+  ipc.handle('foundry:subscriptions', (event) =>
+    discover(event, async (signal) => listFoundrySubscriptions(signal))
+  )
+  ipc.handle('foundry:discover-deployments', (event, raw: unknown) =>
+    discover(event, async (signal) => {
+      if (typeof raw !== 'string') {
+        return { error: 'subscription' }
+      }
+      return discoverFoundryDeployments(raw, signal)
+    })
+  )
+  ipc.handle('foundry:cancel-discovery', (event) => {
+    if (isFullTrustUIRendererMainFrame(event)) {
+      discoveries.get(event.sender.id)?.abort()
+    }
+  })
   ipc.handle('foundry:save', (event, input: unknown) =>
     run(event, () => change(() => store.save(input)))
   )
