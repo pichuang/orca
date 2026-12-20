@@ -135,15 +135,23 @@ export async function issueFoundryRequest(
         return
       }
       const status = error instanceof FoundryError ? error.status : undefined
-      const retryAfter = error instanceof FoundryError ? error.retryAfter : undefined
+      const retryAfterSeconds = error instanceof FoundryError ? error.retryAfterSeconds : undefined
       const reason = classifyFailure(error, signal)
+      const diagnostic =
+        error instanceof FoundryError
+          ? error.diagnostic()
+          : { stage: 'network' as const, failure: reason }
       res
         .writeHead(status ?? 400, {
           'content-type': 'application/json',
           connection: 'close',
           'x-orca-foundry-error': reason,
           ...(status ? { 'x-orca-foundry-status': String(status) } : {}),
-          ...(retryAfter ? { 'retry-after': retryAfter } : {})
+          'x-orca-foundry-stage': diagnostic.stage,
+          ...(diagnostic.correlationId
+            ? { 'x-orca-foundry-correlation-id': diagnostic.correlationId }
+            : {}),
+          ...(retryAfterSeconds !== undefined ? { 'retry-after': String(retryAfterSeconds) } : {})
         })
         .end(JSON.stringify({ error: { message: reason } }))
     })

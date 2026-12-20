@@ -70,9 +70,18 @@ const SOURCE = `export default async function(pi) {
           if (!response.ok) {
             const reason = response.headers.get('x-orca-foundry-error')
             const status = response.headers.get('x-orca-foundry-status')
+            const stage = response.headers.get('x-orca-foundry-stage')
+            const requestId = response.headers.get('x-orca-foundry-correlation-id')
             const wait = response.headers.get('retry-after')
-            failure = (status ? 'HTTP' + status + ' ' : '') + (copy[reason] || copy.response)
-            if (wait) failure += ' Retry after ' + wait + 's.'
+            const knownStage = stage && ['configuration', 'authentication', 'network', 'inference', 'response'].includes(stage)
+              ? stage
+              : 'response'
+            const knownRequestId = requestId && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(requestId)
+              ? requestId
+              : undefined
+            failure = (status && /^[1-5][0-9]{2}$/.test(status) ? 'HTTP' + status + ' ' : '') + (copy[reason] || copy.response)
+            if (wait && /^[0-9]{1,6}$/.test(wait) && Number(wait) <= 86400) failure += ' Retry after ' + wait + 's.'
+            failure += ' Diagnostic: stage=' + knownStage + (knownRequestId ? '; request-id=' + knownRequestId : '')
           }
           return response
         }
