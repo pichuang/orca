@@ -1,4 +1,5 @@
 import type { FoundryFailure } from '../../../shared/model-providers/foundry-connection'
+import { mainSessionFetch } from '../../network/main-session-fetch'
 import { FoundryError, type FoundryStore } from './connection-store'
 
 const statuses: Record<number, FoundryFailure> = {
@@ -20,6 +21,16 @@ export function classifyFailure(error: unknown, signal: AbortSignal): FoundryFai
     cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string'
       ? cause.code
       : ''
+  const message = error instanceof Error ? error.message : ''
+  if (message.includes('ERR_NAME_NOT_RESOLVED')) {
+    return 'dns'
+  }
+  if (/ERR_(?:CERT|SSL|TLS)_/.test(message)) {
+    return 'tls'
+  }
+  if (message.includes('TIMED_OUT')) {
+    return 'timeout'
+  }
   if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)) {
     return 'dns'
   }
@@ -37,7 +48,7 @@ export async function requestResponses(
   payload: Record<string, unknown>,
   signal: AbortSignal
 ) {
-  const response = await fetch(`${target.endpoint}/openai/v1/responses`, {
+  const response = await mainSessionFetch(`${target.endpoint}/openai/v1/responses`, {
     method: 'POST',
     redirect: 'manual',
     signal,
@@ -46,7 +57,13 @@ export async function requestResponses(
   })
   if (!response.ok || !response.body) {
     await response.body?.cancel()
-    throw new FoundryError(statuses[response.status] ?? 'response')
+    const { status } = response
+    const retryAfter = status === 429 ? response.headers.get('retry-after') : null
+    throw new FoundryError(
+      statuses[status] ?? (status >= 500 ? 'server' : 'response'),
+      status >= 400 && status <= 599 ? status : undefined,
+      retryAfter && /^\d{1,6}$/.test(retryAfter) ? retryAfter : undefined
+    )
   }
   return response.body
 }

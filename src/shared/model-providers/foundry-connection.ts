@@ -11,6 +11,12 @@ export type FoundryDraft = Omit<FoundryConnection, 'id'> & {
 }
 export type FoundryFailure =
   | 'invalid'
+  | 'endpoint'
+  | 'deployment'
+  | 'key'
+  | 'removed'
+  | 'server'
+  | 'interrupted'
   | 'storage'
   | 'conflict'
   | 'unauthorized'

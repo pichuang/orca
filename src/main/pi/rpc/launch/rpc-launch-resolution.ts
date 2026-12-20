@@ -1,4 +1,3 @@
-import { piFoundryLaunch } from '../../managed-extensions/foundry-provider-source'
 import { piConversationFiles, readPiSessionHeader, samePiDirectory } from './pi-session-header'
 export { readPiSessionHeader, samePiDirectory } from './pi-session-header'
 import { isAbsolute } from 'node:path'
@@ -39,6 +38,7 @@ import {
   type PiBackgroundWorkLaunch
 } from '../background-work/rpc-background-work-bridge'
 import { piBackgroundCompactionLaunchFields } from '../compaction/rpc-background-compaction-extension'
+import { piFoundryLaunch } from '../../managed-extensions/foundry-provider-source'
 import { piTitlebarExtensionService } from '../../managed-extensions/titlebar-extension-service'
 import type { StructuredAgentSessionLogger } from '../../../native-chat/agent-session-wire/host/structured-agent-session-logger'
 import { linkedSkillsSection } from '../../../native-chat/native-chat-skill-roots'
@@ -68,6 +68,7 @@ export type PiRpcLaunchPartDeps = {
   resolveFullAccess?: () => boolean
   ensureBackgroundWorkBridge?: () => Promise<PiBackgroundWorkLaunch | null>
   managedExtensionsEnabled?: () => boolean
+  excludeFoundry?: Parameters<typeof piFoundryLaunch>[2]
   logger?: StructuredAgentSessionLogger
   /** Where a chat's standing instructions are written for Pi to read. */
   dataDirectory: string
@@ -250,7 +251,7 @@ export function piRpcLaunchPart(
         prefixArgs,
         fullAccess: deps.resolveFullAccess?.() ?? true,
         previous,
-        ...(await piFoundryLaunch(basis, launchVersion)),
+        ...(await piFoundryLaunch(basis, launchVersion, deps.excludeFoundry)),
         ...(sessionFile || forkFile
           ? { lineage: piConversationFiles(record.providerHandleChain) }
           : {}),

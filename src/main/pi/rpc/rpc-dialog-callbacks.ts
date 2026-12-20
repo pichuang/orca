@@ -1,9 +1,9 @@
-import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
-import { issueFoundryRequest } from '../../model-providers/foundry/request-bridge'
-import { FOUNDRY_PROVIDER, FOUNDRY_REQUEST } from '../managed-extensions/foundry-provider-source'
 import type { AgentSessionPromptResponse } from '../../../shared/agent-session/requests/prompts/agent-session-question-answer'
 import { HOST_COPY } from '../../../shared/host-copy/host-copy'
 import '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
+import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
+import { issueFoundryRequest } from '../../model-providers/foundry/request-bridge'
+import { FOUNDRY_PROVIDER, FOUNDRY_REQUEST } from '../managed-extensions/foundry-provider-source'
 import {
   AgentSessionPromptAnswerRejectedError,
   AgentSessionPromptUnavailableError
@@ -36,6 +36,7 @@ export const PI_RPC_MAX_PENDING_DIALOG_BYTES = 512 * 1024
 
 export class PiRpcDialogCallbacks {
   readonly foundry = new AbortController()
+  private foundryBusy = false
   private readonly pending = new Map<string, Callback>()
   private pendingBytes = 0
   private refusedNoticeScope: string | null = null
@@ -87,9 +88,17 @@ export class PiRpcDialogCallbacks {
     if (frame.method === 'input' && frame.title === FOUNDRY_REQUEST) {
       const id = this.deployment
       const allowed =
-        id && id === frame.placeholder && this.selectedModel?.() === `${FOUNDRY_PROVIDER}/${id}`
+        id &&
+        !this.foundryBusy &&
+        id === frame.placeholder &&
+        this.selectedModel?.() === `${FOUNDRY_PROVIDER}/${id}`
+      if (allowed) {
+        this.foundryBusy = true
+      }
       const ticket = allowed
-        ? issueFoundryRequest(desktopFoundryStore(), id, this.foundry.signal).catch(() => null)
+        ? issueFoundryRequest(desktopFoundryStore(), id, this.foundry.signal, () => {
+            this.foundryBusy = false
+          }).catch(() => null)
         : Promise.resolve(null)
       void ticket
         .then((value) =>

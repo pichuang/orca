@@ -1,4 +1,3 @@
-import type { FoundryApi } from '../shared/model-providers/foundry-connection'
 import type {
   AntigravityAccountsApi,
   ClaudeAccountsApi,
@@ -13,6 +12,7 @@ import type {
 } from './api/agent-accounts/agent-account-api'
 import type { HooksApi } from './api/agent-hooks/agent-hook-api'
 import type { SkillsApi } from './api/skills/agent-skill-api'
+import type { FoundryApi } from '../shared/model-providers/foundry-connection'
 import type { AgentAwakeApi, AgentStatusApi } from './api/agent-status/agent-status-api'
 import type {
   ClaudeUsageApi,

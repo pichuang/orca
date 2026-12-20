@@ -13,7 +13,11 @@ import { inCredentialFileOrder, stageCredentialFile } from '../../credentials/cr
 import { requireEncryptedSecretStore } from '../../credentials/project-secrets/project-secret-sealing'
 
 export class FoundryError extends Error {
-  constructor(readonly code: FoundryFailure) {
+  constructor(
+    readonly code: FoundryFailure,
+    readonly status?: number,
+    readonly retryAfter?: string
+  ) {
     super(code)
   }
 }
@@ -97,11 +101,12 @@ export class FoundryStore {
 
   async available() {
     try {
-      const state = await this.list()
-      if (state.connection) {
-        vault()
+      const data = await this.read()
+      if (!data?.entry) {
+        return null
       }
-      return state.connection
+      await this.unlock(data)
+      return data.entry.connection
     } catch {
       return null
     }
@@ -132,9 +137,11 @@ export class FoundryStore {
   async resolve(id: string) {
     const data = await this.read()
     if (!data?.entry || data.entry.connection.id !== id) {
-      throw new FoundryError('missing')
+      throw new FoundryError('removed')
     }
-    const key = await this.unlock(data)
+    const key = await this.unlock(data).catch(() => {
+      throw new FoundryError('storage')
+    })
     if ((await this.list()).revision !== data.revision) {
       throw new FoundryError('conflict')
     }
@@ -144,7 +151,16 @@ export class FoundryStore {
   async prepare(input: unknown) {
     const parsed = draft.safeParse(input)
     if (!parsed.success) {
-      throw new FoundryError('invalid')
+      const field = parsed.error.issues[0]?.path[0]
+      throw new FoundryError(
+        field === 'endpoint'
+          ? 'endpoint'
+          : field === 'deployment'
+            ? 'deployment'
+            : field === 'apiKey'
+              ? 'key'
+              : 'invalid'
+      )
     }
     const value = parsed.data
     const data = await this.read()
@@ -155,9 +171,12 @@ export class FoundryStore {
     const url = new URL(value.endpoint).origin
     const sameHost = previous && previous.endpoint === url
     if (!value.apiKey && !sameHost) {
-      throw new FoundryError('invalid')
+      throw new FoundryError('key')
     }
-    const existing = data?.entry ? await this.unlock(data) : null
+    const key = value.apiKey || (data?.entry && (await this.unlock(data)))
+    if (!key) {
+      throw new FoundryError('key')
+    }
     const next: FoundryConnection = {
       endpoint: url,
       deployment: value.deployment,
@@ -165,7 +184,7 @@ export class FoundryStore {
     }
     return {
       connection: next,
-      apiKey: value.apiKey || apiKey.parse(existing),
+      apiKey: key,
       revision: value.revision
     }
   }
@@ -207,7 +226,6 @@ export class FoundryStore {
       if (!data?.entry || data.revision !== revision) {
         throw new FoundryError('conflict')
       }
-      await this.unlock(data)
       return this.write({ schemaVersion: 1, revision: randomUUID(), entry: null })
     })
   }

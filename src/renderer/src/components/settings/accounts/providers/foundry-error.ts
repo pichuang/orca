@@ -1,39 +1,82 @@
+import { FOUNDRY_COPY } from '../../../../../../shared/host-copy/foundry-host-copy'
 import type { Translate } from '@/i18n/use-translate'
 import type { FoundryFailure } from '../../../../../../shared/model-providers/foundry-connection'
 
 export function foundryError(error: FoundryFailure, t: Translate) {
   const failures: Record<FoundryFailure, string> = {
-    invalid: t(
-      'foundry.invalid',
-      'Enter a public Azure resource URL and deployment name. A new resource requires a new API key.'
-    ),
+    invalid: t('foundry.error.invalid', 'Check the request and try a new Pi chat.'),
+    endpoint: t('foundry.error.endpoint', 'Enter a supported HTTPS Azure resource URL.'),
+    deployment: t('foundry.error.deployment', 'Enter the exact deployment name from Foundry.'),
+    key: t('foundry.error.key', 'Enter an API key for this resource.'),
     storage: t(
-      'foundry.storage',
-      'Check that your OS keychain is unlocked and the saved connection is intact. Plaintext storage is disabled.'
+      'foundry.error.storage',
+      'Unlock your OS keychain or replace the API key in Settings.'
     ),
     conflict: t(
-      'foundry.conflict',
-      'This connection changed. Reopen Settings before trying again.'
+      'foundry.error.conflict',
+      'The connection changed. Reopen Settings to check the deployment.'
     ),
-    unauthorized: t('foundry.unauthorized', 'Check the API key for this resource.'),
+    unauthorized: t('foundry.error.unauthorized', 'Check the API key for this resource.'),
     forbidden: t(
-      'foundry.forbidden',
+      'foundry.error.forbidden',
       'Check API key access and network restrictions on the resource.'
     ),
-    missing: t('foundry.missing', 'Check the resource URL, deployment name and Responses support.'),
-    throttled: t(
-      'foundry.throttled',
-      'Rate or quota limit reached. Check your quota or try later.'
+    missing: t(
+      'foundry.error.missing',
+      'Check the resource URL, deployment name and Responses support.'
     ),
-    dns: t('foundry.dns', 'This computer could not resolve the resource hostname.'),
-    tls: t('foundry.tls', 'TLS verification failed. Check the certificate and network.'),
-    timeout: t('foundry.timeout', 'The deployment test timed out.'),
-    cancelled: t('foundry.cancelled', 'Test cancelled. The request may still be billed.'),
-    network: t('foundry.network', 'Check the network connection from this computer.'),
+    removed: t(
+      'foundry.error.removed',
+      'Check the saved deployment and open a new Pi chat with Pi 1.10 or later.'
+    ),
+    throttled: t('foundry.error.throttled', 'Check your quota or try again later.'),
+    dns: t('foundry.error.dns', 'Check the resource hostname and DNS settings.'),
+    tls: t('foundry.error.tls', 'Check the TLS certificate and network settings.'),
+    timeout: t(
+      'foundry.error.timeout',
+      'The request took too long. Check usage before trying again.'
+    ),
+    cancelled: t('foundry.error.cancelled', 'Request cancelled. The request may still be billed.'),
+    network: t('foundry.error.network', 'Check the network connection from this computer.'),
+    server: t(
+      'foundry.error.server',
+      'Foundry could not process the request. Check service health and usage before trying again.'
+    ),
+    interrupted: t(
+      'foundry.error.interrupted',
+      'The response was interrupted. Check usage before trying again.'
+    ),
     response: t(
-      'foundry.response',
+      'foundry.error.response',
       'Unexpected response. Check GPT Responses support for this deployment.'
     )
   }
   return failures[error]
+}
+
+export function foundryChatDetail(detail: string | undefined, t: Translate) {
+  if (!detail?.startsWith('Microsoft Foundry · ')) {
+    return detail
+  }
+  const match =
+    /^Microsoft Foundry · (?:HTTP(\d{3}) )?(.+?)(?:\. Retry after (\d{1,6})s)?\.?$/.exec(detail)
+  if (!match) {
+    return detail
+  }
+  for (const [key, message] of Object.entries(FOUNDRY_COPY)) {
+    if (message.slice(0, -1) === match[2] && isFailure(key)) {
+      const status = match[1] ? ` HTTP ${match[1]}` : ''
+      const wait = match[3]
+        ? t('foundry.wait', 'Try again in {{seconds}} seconds.', { seconds: match[3] })
+        : ''
+      return [`${t('foundry.brand', 'Microsoft Foundry')}${status}`, foundryError(key, t), wait]
+        .filter(Boolean)
+        .join(' ')
+        .replace(/[.。]$/, '')
+    }
+  }
+  return detail
+}
+function isFailure(value: string): value is FoundryFailure {
+  return Object.hasOwn(FOUNDRY_COPY, value)
 }

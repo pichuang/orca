@@ -61,7 +61,7 @@ it('keeps the previous sealed revision on failed rotation and rejects credential
     'https://user@example.openai.azure.com',
     'https://example.openai.azure.com/openai/v1/?api-version=old'
   ]) {
-    await expect(store.save({ ...draft, endpoint })).rejects.toMatchObject({ code: 'invalid' })
+    await expect(store.save({ ...draft, endpoint })).rejects.toMatchObject({ code: 'endpoint' })
   }
   const saved = await store.save(draft)
   const file = await readFile(path, 'utf8')
@@ -82,10 +82,12 @@ it('keeps the previous sealed revision on failed rotation and rejects credential
   expect((await store.resolve(id)).apiKey).toBe(draft.apiKey)
   await expect(
     store.prepare({ ...update, endpoint: 'https://another.openai.azure.com', apiKey: '' })
-  ).rejects.toMatchObject({ code: 'invalid' })
+  ).rejects.toMatchObject({ code: 'key' })
   await writeFile(path, file.replace('example.services.ai.azure.com', 'another.openai.azure.com'))
   await expect(store.resolve(id)).rejects.toMatchObject({ code: 'storage' })
-  await expect(store.save(update)).rejects.toMatchObject({ code: 'storage' })
+  await expect(
+    store.save({ ...update, endpoint: 'https://another.openai.azure.com', apiKey: '' })
+  ).rejects.toMatchObject({ code: 'storage' })
 })
 
 it('serializes revisions and revokes old deployment IDs even when a name is reused', async () => {
@@ -102,8 +104,13 @@ it('serializes revisions and revokes old deployment IDs even when a name is reus
   expect(first.status).toBe('fulfilled')
   expect(second.status).toBe('rejected')
   const saved = await store.list()
-  const empty = await store.remove(saved.revision)
+  setSecretStore(keychain())
+  expect(await store.available()).toBeNull()
+  const replacement = await store.save({ ...draft, apiKey: randomUUID(), revision: saved.revision })
+  expect(await store.available()).toEqual(saved.connection)
+  setSecretStore(keychain())
+  const empty = await store.remove(replacement.revision)
   const next = await store.save({ ...draft, revision: empty.revision })
   expect(saved.connection?.id).not.toBe(next.connection?.id)
-  await expect(store.resolve(saved.connection!.id)).rejects.toMatchObject({ code: 'missing' })
+  await expect(store.resolve(saved.connection!.id)).rejects.toMatchObject({ code: 'removed' })
 })

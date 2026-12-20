@@ -1,5 +1,7 @@
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
+import { FOUNDRY_COPY } from '../../../../shared/host-copy/foundry-host-copy'
+import { foundryError } from '@/components/settings/accounts/providers/foundry-error'
 import { HOST_COPY, hostCopyStatusRowCode } from '../../../../shared/host-copy/host-copy'
 import type { SkillDiscoverySource } from '../../../../shared/skills/discovery/skills'
 import { hostCopyDataCode } from '../../../../shared/host-copy/host-copy-error'
@@ -11,6 +13,8 @@ import { googleHostCopyText } from '@/components/bots/google/google-host-copy-te
 /** A host's fixed sentence in the UI language; any other text is shown as the host sent it. */
 export function hostCopyMessageText(message: string, t: Translate = translate): string {
   switch (message) {
+    case FOUNDRY_COPY.removed:
+      return foundryError('removed', t)
     case HOST_COPY.transcriptUnavailable:
       return t('hostCopy.transcriptUnavailable', HOST_COPY.transcriptUnavailable)
     case HOST_COPY.mcpServerRemoved:

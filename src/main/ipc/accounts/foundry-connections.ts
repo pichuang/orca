@@ -1,3 +1,6 @@
+import { readdir, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import type { IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import type {
@@ -8,6 +11,20 @@ import { desktopFoundryStore, FoundryError } from '../../model-providers/foundry
 import { testDeployment } from '../../model-providers/foundry/openai-v1'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import { isFullTrustUIRendererMainFrame } from '../ui'
+
+// Older extensions embedded the deployment label. Only retire files named by their UUID.
+async function retireLegacyExtensions() {
+  const directory = join(getAppEnvironment().getPath('userData'), 'foundry')
+  for (const file of await readdir(directory)) {
+    if (
+      file.startsWith('pi-') &&
+      file.endsWith('.ts') &&
+      z.uuid().safeParse(file.slice(3, -3)).success
+    ) {
+      await unlink(join(directory, file)).catch(() => undefined)
+    }
+  }
+}
 
 export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
   const store = desktopFoundryStore()
@@ -30,6 +47,7 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
     for (const test of tests.values()) {
       test.controller.abort()
     }
+    await retireLegacyExtensions().catch(() => undefined)
     return state
   }
   ipc.handle('foundry:list', (event) => run(event, () => store.list()))
@@ -59,13 +77,21 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
       const controller = new AbortController()
       tests.set(owner, { id: parsed.data, controller })
       const cancel = () => controller.abort()
+      const navigate = ({
+        isMainFrame,
+        isSameDocument
+      }: Electron.WebContentsDidStartNavigationEventParams) => {
+        if (isMainFrame && !isSameDocument) {
+          cancel()
+        }
+      }
       event.sender.once('destroyed', cancel)
-      event.sender.once('did-start-navigation', cancel)
+      event.sender.on('did-start-navigation', navigate)
       try {
         return await testDeployment(store, input, controller.signal)
       } finally {
         event.sender.off('destroyed', cancel)
-        event.sender.off('did-start-navigation', cancel)
+        event.sender.off('did-start-navigation', navigate)
         if (tests.get(owner)?.controller === controller) {
           tests.delete(owner)
         }

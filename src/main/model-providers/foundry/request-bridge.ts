@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage } from 'node:http'
 import { once } from 'node:events'
 import { z } from 'zod'
@@ -14,7 +14,20 @@ const payload = lazyZodSchema(() =>
     instructions: z.string().optional(),
     tools: z.array(z.looseObject({ type: z.literal('function') })).optional(),
     max_output_tokens: z.number().int().positive().max(8192).optional(),
-    parallel_tool_calls: z.boolean().optional()
+    parallel_tool_calls: z.boolean().optional(),
+    tool_choice: z
+      .union([
+        z.enum(['auto', 'none', 'required']),
+        z.strictObject({ type: z.literal('function'), name: z.string() })
+      ])
+      .optional(),
+    temperature: z.number().min(0).max(2).optional(),
+    top_p: z.number().min(0).max(1).optional(),
+    prompt_cache_key: z.string().max(64).optional(),
+    reasoning: z
+      .strictObject({ effort: z.string().optional(), summary: z.string().optional() })
+      .optional(),
+    include: z.array(z.literal('reasoning.encrypted_content')).optional()
   })
 )
 
@@ -28,7 +41,13 @@ async function parseRequest(req: IncomingMessage, id: string) {
     }
     chunks.push(chunk)
   }
-  const value = payload.safeParse(JSON.parse(Buffer.concat(chunks).toString()))
+  let body: unknown
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString())
+  } catch {
+    throw new FoundryError('invalid')
+  }
+  const value = payload.safeParse(body)
   if (!value.success || value.data.model !== id) {
     throw new FoundryError('invalid')
   }
@@ -39,20 +58,24 @@ async function parseRequest(req: IncomingMessage, id: string) {
 export async function issueFoundryRequest(
   store: Pick<FoundryStore, 'resolve'>,
   id: string,
-  lifetime: AbortSignal
+  lifetime: AbortSignal,
+  release?: () => void
 ) {
   lifetime.throwIfAborted()
   const token = randomBytes(32).toString('hex')
   const stop = new AbortController()
   const signal = AbortSignal.any([lifetime, stop.signal, AbortSignal.timeout(300000)])
   let claimed = false
+  const expected = Buffer.from(`Bearer ${token}`)
   const server = createServer({ maxHeaderSize: 8192 }, (req, res) => {
+    const presented = Buffer.from(req.headers.authorization ?? '')
     if (
       claimed ||
       req.method !== 'POST' ||
       req.url !== '/responses' ||
       req.headers.origin ||
-      req.headers.authorization !== `Bearer ${token}`
+      presented.length !== expected.length ||
+      !timingSafeEqual(presented, expected)
     ) {
       res.writeHead(403, { connection: 'close' }).end()
       return
@@ -78,17 +101,25 @@ export async function issueFoundryRequest(
         res.destroy()
         return
       }
-      res.writeHead(400, { 'content-type': 'application/json', connection: 'close' }).end(
-        JSON.stringify({
-          error: { message: `Microsoft Foundry — ${classifyFailure(error, signal)}` }
+      const status = error instanceof FoundryError ? error.status : undefined
+      const retryAfter = error instanceof FoundryError ? error.retryAfter : undefined
+      const reason = classifyFailure(error, signal)
+      res
+        .writeHead(status ?? 400, {
+          'content-type': 'application/json',
+          connection: 'close',
+          'x-orca-foundry-error': reason,
+          ...(status ? { 'x-orca-foundry-status': String(status) } : {}),
+          ...(retryAfter ? { 'retry-after': retryAfter } : {})
         })
-      )
+        .end(JSON.stringify({ error: { message: reason } }))
     })
   })
   const expiry = setTimeout(() => stop.abort(), 10000)
   signal.addEventListener(
     'abort',
     () => {
+      release?.()
       clearTimeout(expiry)
       server.close()
       server.closeAllConnections()

@@ -13,6 +13,8 @@ import { PI_THINKING_LEVELS } from '../../../../shared/agent-session/options/rec
 import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
 import type { AgentSessionCommandsResult } from '../../../../shared/agent-session/agent-session-wire'
 import type { AgentSessionOptionsResult } from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
+import { availableFoundryConnection } from '../../../model-providers/foundry/connection-store'
+import { FOUNDRY_PROVIDER } from '../../managed-extensions/foundry-provider-source'
 import { piRpcStateSchema } from '../rpc-protocol'
 import type { PiRpcModel } from './rpc-model-schema'
 
@@ -35,7 +37,16 @@ export async function readPiRpcSessionOptions(
   rpc: PiRpcRequester,
   beforeStateRead?: () => void
 ): Promise<AgentSessionOptionsResult> {
-  const listed = await readPiRpcModelOptions(rpc)
+  const models = await readPiRpcModelOptions(rpc)
+  const prefix = `${FOUNDRY_PROVIDER}/`
+  const foundry = models.some((model) => model.id.startsWith(prefix))
+    ? await availableFoundryConnection()
+    : null
+  const listed = models.filter(
+    (model) =>
+      !model.id.startsWith(prefix) ||
+      (foundry && model.id === piModelOptionId(FOUNDRY_PROVIDER, foundry.id))
+  )
   beforeStateRead?.()
   const state = stateSchema.parse(await rpc.request('get_state'))
   return {

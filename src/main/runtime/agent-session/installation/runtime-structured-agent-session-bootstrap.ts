@@ -160,6 +160,8 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       ),
       claudeCliFlags: claudeCliFlagSupport,
       usageLimitAutoContinue: context.usageLimitAutoContinueHostDeps(),
+      isWorkerChat: (record) =>
+        isStructuredWorkerChat(context.getOrchestrationDbIfAvailable(), record),
       isWorkspaceGone: (workspaceId, hostId) =>
         workspaceRecordGone(context.requireStore(), workspaceId, hostId),
       idleSweep: {

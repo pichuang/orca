@@ -1,4 +1,3 @@
-import { renderFoundrySection } from './providers/FoundryConnectionsSection'
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { withManagedAccountDisplayNames } from '../../../../../shared/agent-accounts/managed-account-display-names'
 import { useObservedAccountUsage } from './use-observed-account-usage'
@@ -19,6 +18,7 @@ import { SettingsSearchScope } from '../section-layout/settings-section-search-c
 import { AccountDirectory } from './account-directory'
 import { matchesSettingsSearch } from '../search/settings-search'
 import { providerAccountMatchesView } from '../../provider-accounts/provider-account-visibility'
+import { renderFoundrySection } from './providers/FoundryConnectionsSection'
 import { GrokAccountsSection } from './providers/GrokAccountsSection'
 import { RemoteCliUsageAccountsSection } from './providers/RemoteCliUsageAccountsSection'
 import { AntigravityAccountsSection } from './providers/AntigravityAccountsSection'
@@ -343,7 +343,7 @@ export function AccountsPane({
     !isWebClientLocation()
       ? localSection(getAccountsGeminiSearchEntries(), renderGeminiAccountsSection(model, t))
       : null,
-    renderFoundrySection(model, wslHostDistro),
+    renderFoundrySection(searchQuery, isRemoteAccountScope, accountRuntime, wslHostDistro),
     matches(getAccountsGrokSearchEntries()) ? (
       readsOwnerLocalAccounts ? (
         <SettingsSearchScope key="grok" entries={getAccountsGrokSearchEntries()}>

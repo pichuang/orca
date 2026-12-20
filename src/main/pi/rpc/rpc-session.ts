@@ -143,7 +143,7 @@ export class PiRpcSession {
       this.probeDirectory,
       (evidence) => deps.onChildWorkEvidence?.(input.identity.sessionId, evidence, input.events),
       resolvedLaunch.foundry?.id,
-      () => (this.isCurrentSession() ? this.optionProof.current.get('model') : undefined)
+      () => (this.isCurrentSession() ? this.optionObservations.read().current.model : undefined)
     )
     this.connection = (
       deps.openConnection ??

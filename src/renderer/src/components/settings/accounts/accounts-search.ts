@@ -187,9 +187,9 @@ export const getAccountsOpencodeSearchEntries = createLocalizedCatalog(() => [
 export const getAccountsFoundrySearchEntries = createLocalizedCatalog(() => [
   {
     targetSectionId: ACCOUNTS_SECTION_IDS.foundry,
-    title: 'Microsoft Foundry',
+    title: translate('foundry.brand', 'Microsoft Foundry'),
     description: translate('foundry.search', 'GPT Responses in local Pi chat'),
-    keywords: ['Azure', 'OpenAI', 'Foundry', 'GPT', 'Responses', 'Pi', 'API key']
+    keywords: translateSearchKeyword('foundry.key', 'API key', { aliases: ['Azure', 'OpenAI'] })
   }
 ])
 

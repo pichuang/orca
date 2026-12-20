@@ -1,16 +1,17 @@
-import { foundryError } from './foundry-error'
-import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
-import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import { SettingsSearchScope } from '../../section-layout/settings-section-search-context'
-import { matchesSettingsSearch } from '../../search/settings-search'
-import type { AccountsPaneSectionModel } from '../accounts-pane-types'
+import { Cloud } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type {
   FoundryApi,
   FoundryFailure,
-  FoundryResult,
+  FoundryDraft,
   FoundryState
 } from '../../../../../../shared/model-providers/foundry-connection'
+import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { forgetHostModelCatalogSnapshots } from '@/runtime/native-chat/model-catalogs/host-model-catalog-snapshots'
+import { SettingsSearchScope } from '../../section-layout/settings-section-search-context'
+import { matchesSettingsSearch } from '../../search/settings-search'
+import { foundryError } from './foundry-error'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,13 +19,30 @@ import { Label } from '@/components/ui/label'
 import { AccountProvider } from '../account-provider'
 import { ACCOUNTS_SECTION_IDS, getAccountsFoundrySearchEntries } from '../accounts-search'
 
+type Action = 'test' | 'save' | 'remove'
+async function submit(api: FoundryApi, action: Action, draft: FoundryDraft, id: string) {
+  try {
+    if (action === 'test') {
+      return await api.test(draft, id)
+    }
+    const result =
+      action === 'save' ? await api.save(draft) : await api.remove(draft.revision ?? '')
+    if ('state' in result) {
+      forgetHostModelCatalogSnapshots({ kind: 'local' }, ['pi'])
+    }
+    return result
+  } catch {
+    return undefined
+  }
+}
+
 export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const t = useTranslate()
   const [state, setState] = useState<FoundryState>()
   const [endpoint, setEndpoint] = useState('')
   const [deployment, setDeployment] = useState('')
   const [apiKey, setKey] = useState('')
-  const [busy, setBusy] = useState<'test' | 'save' | 'remove' | null>(null)
+  const [busy, setBusy] = useState<Action | null>(null)
   const [error, setError] = useState<FoundryFailure>()
   const [status, setStatus] = useState('')
   const [confirm, setConfirm] = useState(false)
@@ -73,7 +91,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     setConfirm(false)
   }
 
-  async function run(action: 'test' | 'save' | 'remove') {
+  async function run(action: Action) {
     if (!state || !api || busy) {
       return
     }
@@ -85,45 +103,42 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       apiKey: apiKey.trim(),
       revision: state.revision
     }
-    try {
-      let result: FoundryResult
-      if (action === 'test') {
-        const id = createNonSecureContextUuid()
-        probe.current = id
-        result = await api.test(draft, id)
-        if (probe.current !== id) {
-          return
-        }
-        probe.current = null
-      } else {
-        result = action === 'save' ? await api.save(draft) : await api.remove(state.revision ?? '')
-      }
-      if ('error' in result) {
-        setError(result.error)
-        return
-      }
-      if (action !== 'test') {
-        populate(result.state)
-      }
-      setStatus(
-        action === 'test'
-          ? t('foundry.tested', 'Deployment responded.')
-          : action === 'save'
-            ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
-            : t('foundry.removed', 'Deployment removed.')
-      )
-    } catch {
-      setError('storage')
-    } finally {
-      setBusy(null)
+    const id = createNonSecureContextUuid()
+    if (action === 'test') {
+      probe.current = id
     }
+    const result = await submit(api, action, draft, id)
+    if (action === 'test' && probe.current !== id) {
+      return
+    }
+    probe.current = null
+    setBusy(null)
+    if (!result || 'error' in result) {
+      setError(result?.error ?? 'storage')
+      return
+    }
+    if (action !== 'test') {
+      populate(result.state)
+    }
+    setStatus(
+      action === 'test'
+        ? t('foundry.tested', 'Deployment responded.')
+        : action === 'save'
+          ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
+          : t('foundry.removed', 'Deployment removed. Open a new chat to select another model.')
+    )
   }
 
   return (
     <AccountProvider
       id={ACCOUNTS_SECTION_IDS.foundry}
-      name="Microsoft Foundry"
-      title="Microsoft Foundry"
+      name={t('foundry.brand', 'Microsoft Foundry')}
+      title={
+        <span className="flex items-center gap-2">
+          <Cloud className="size-4" aria-hidden="true" />
+          {t('foundry.brand', 'Microsoft Foundry')}
+        </span>
+      }
       current={state?.connection?.deployment}
       configured={!!state?.connection}
       description={
@@ -137,6 +152,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     >
       {api && (
         <form
+          noValidate
           className="space-y-3 pb-4 text-foreground"
           onSubmit={(event) => {
             event.preventDefault()
@@ -154,8 +170,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 spellCheck={false}
                 value={endpoint}
                 onChange={(event) => setEndpoint(event.target.value)}
-                placeholder="https://example.services.ai.azure.com"
-                aria-invalid={error === 'invalid'}
+                placeholder={t('foundry.example', 'https://example.services.ai.azure.com')}
+                aria-invalid={error === 'endpoint'}
+                aria-describedby={error === 'endpoint' ? 'foundry-error' : undefined}
               />
             </div>
             <div className="space-y-1">
@@ -165,7 +182,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 spellCheck={false}
                 value={deployment}
                 onChange={(event) => setDeployment(event.target.value)}
-                aria-invalid={error === 'invalid'}
+                aria-invalid={error === 'deployment'}
+                aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}
               />
             </div>
             <div className="space-y-1">
@@ -181,7 +199,10 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                     ? t('foundry.stored', 'Key saved · enter a new key to replace it')
                     : undefined
                 }
-                aria-invalid={error === 'unauthorized'}
+                aria-invalid={error === 'key' || error === 'unauthorized'}
+                aria-describedby={
+                  error === 'key' || error === 'unauthorized' ? 'foundry-error' : undefined
+                }
               />
             </div>
           </fieldset>
@@ -196,6 +217,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
               <>
                 <Button
                   type="button"
+                  ref={(button) => button?.focus({ preventScroll: true })}
                   variant="destructive"
                   size="sm"
                   onClick={(event) => {
@@ -253,7 +275,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
             )}
           </div>
           {error ? (
-            <p role="alert" className="text-settings-detail text-destructive">
+            <p id="foundry-error" role="alert" className="text-settings-detail text-destructive">
               {foundryError(error, t)}
             </p>
           ) : (
@@ -268,21 +290,16 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
 }
 
 export function renderFoundrySection(
-  model: AccountsPaneSectionModel,
-  wslHostDistro: string | null
+  query: string,
+  remote: boolean,
+  target: { runtime: string },
+  distro: string | null
 ) {
   const entries = getAccountsFoundrySearchEntries()
-  if (!matchesSettingsSearch(model.searchQuery, entries)) {
-    return null
-  }
-  const local =
-    !model.isRemoteAccountScope &&
-    !isWebClientLocation() &&
-    !wslHostDistro &&
-    model.accountRuntime.runtime === 'host'
-  return (
+  const local = !remote && !distro && !isWebClientLocation() && target.runtime === 'host'
+  return matchesSettingsSearch(query, entries) ? (
     <SettingsSearchScope key={local ? 'foundry' : 'foundry-disabled'} entries={entries}>
       <FoundryConnectionsSection api={local ? window.api.foundry : undefined} />
     </SettingsSearchScope>
-  )
+  ) : null
 }

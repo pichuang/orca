@@ -45,6 +45,10 @@ it('binds a single Responses stream to its own ticket and substitutes host crede
           input: [],
           stream: true,
           store: true,
+          reasoning: { effort: 'medium' },
+          include: ['reasoning.encrypted_content'],
+          tool_choice: 'auto',
+          prompt_cache_key: 'demo',
           url: 'https://ignored.invalid'
         })
       })
@@ -57,7 +61,16 @@ it('binds a single Responses stream to its own ticket and substitutes host crede
         '/openai/v1/responses',
         apiKey,
         undefined,
-        { model: 'demo', input: [], stream: true, store: false }
+        {
+          model: 'demo',
+          input: [],
+          stream: true,
+          store: false,
+          reasoning: { effort: 'medium' },
+          include: ['reasoning.encrypted_content'],
+          tool_choice: 'auto',
+          prompt_cache_key: 'demo'
+        }
       ]
     ])
   } finally {
