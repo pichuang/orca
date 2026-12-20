@@ -53,7 +53,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [status, setStatus] = useState('')
   const [confirm, setConfirm] = useState(false)
   const probe = useRef<string | null>(null)
-  const statusRef = useRef<HTMLParagraphElement>(null)
+  const removeButtonRef = useRef<HTMLButtonElement>(null)
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
 
   function populate(next: FoundryState) {
     setState(next)
@@ -102,16 +103,15 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     }
   }, [api])
 
-  useEffect(() => {
-    if (status) {
-      statusRef.current?.focus({ preventScroll: true })
-    }
-  }, [status])
-
   function clearFeedback() {
     setStatus('')
     setDiagnostic(undefined)
     setConfirm(false)
+  }
+
+  function cancelRemoveConfirmation() {
+    setConfirm(false)
+    requestAnimationFrame(() => removeButtonRef.current?.focus({ preventScroll: true }))
   }
 
   async function run(action: FoundryAction) {
@@ -187,6 +187,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
             ? t('foundry.saved', 'Saved. Open a new Pi chat to select this deployment.')
             : t('foundry.removed', 'Deployment removed. Open a new chat to select another model.')
       )
+      if (action === 'remove') {
+        requestAnimationFrame(() => saveButtonRef.current?.focus({ preventScroll: true }))
+      }
     }
   }
 
@@ -219,14 +222,18 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
             if (confirm && event.key === 'Escape') {
               event.preventDefault()
               event.stopPropagation()
-              setConfirm(false)
+              cancelRemoveConfirmation()
             }
           }}
           onSubmit={(event) => {
             event.preventDefault()
             void run('save')
           }}
-          onChange={clearFeedback}
+          onChange={(event) => {
+            if (event.nativeEvent.isTrusted) {
+              clearFeedback()
+            }
+          }}
         >
           <fieldset className="space-y-3" disabled={!state || !!busy}>
             <legend className="sr-only">
@@ -330,11 +337,6 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
           {api.discovery && (
             <FoundryDeploymentDiscovery
               discovery={api.discovery}
-              identity={
-                identityKind === 'default'
-                  ? { kind: 'default' }
-                  : { kind: identityKind, reference: identityReference }
-              }
               onImport={(item) => {
                 setEndpoint(item.endpoint)
                 setDeployment(item.deployment)
@@ -359,7 +361,10 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
               state={state}
               confirm={confirm}
               setConfirm={setConfirm}
+              cancelConfirm={cancelRemoveConfirmation}
               probe={probe}
+              removeButtonRef={removeButtonRef}
+              saveButtonRef={saveButtonRef}
               run={run}
               t={t}
             />
@@ -370,12 +375,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
               {diagnostic && <FoundryDiagnosticDetails diagnostic={diagnostic} t={t} />}
             </p>
           ) : (
-            <p
-              ref={statusRef}
-              tabIndex={-1}
-              role="status"
-              className="text-settings-detail text-muted-foreground"
-            >
+            <p role="status" className="text-settings-detail text-muted-foreground">
               {status}
             </p>
           )}

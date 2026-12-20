@@ -39,17 +39,19 @@ export async function readPiRpcSessionOptions(
   beforeStateRead?: () => void
 ): Promise<AgentSessionOptionsResult> {
   const models = await readPiRpcModelOptions(rpc)
-  const prefix = `${FOUNDRY_PROVIDER}/`
-  const foundry = models.some((model) => model.id.startsWith(prefix))
-    ? await availableFoundryConnection()
-    : null
-  const listed = models.filter(
-    (model) =>
-      !model.id.startsWith(prefix) ||
-      (foundry && model.id === piModelOptionId(FOUNDRY_PROVIDER, foundry.id))
-  )
   beforeStateRead?.()
   const state = stateSchema.parse(await rpc.request('get_state'))
+  const foundry =
+    state.model?.provider === FOUNDRY_PROVIDER ? await availableFoundryConnection() : null
+  const listed = models.filter((model) =>
+    model.id.startsWith(`${FOUNDRY_PROVIDER}/`)
+      ? Boolean(
+          foundry &&
+          state.model?.id === foundry.id &&
+          model.id === `${FOUNDRY_PROVIDER}/${foundry.id}`
+        )
+      : true
+  )
   return {
     models: listed,
     current: piRpcStateOptions(state)

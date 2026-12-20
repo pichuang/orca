@@ -1,5 +1,3 @@
-import type { FoundryIdentitySelection } from './foundry-connection'
-
 export type FoundrySubscription = {
   id: string
   name: string
@@ -43,9 +41,6 @@ export type FoundryDiscoveryFailure =
 
 export type FoundryDeploymentDiscoveryApi = {
   listSubscriptions(): Promise<FoundrySubscriptionsResult>
-  discoverDeployments(
-    subscriptionId: string,
-    identity: FoundryIdentitySelection
-  ): Promise<FoundryDeploymentsResult>
+  discoverDeployments(subscriptionId: string): Promise<FoundryDeploymentsResult>
   cancel(): Promise<void>
 }

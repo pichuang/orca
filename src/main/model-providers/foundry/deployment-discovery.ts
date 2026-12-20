@@ -141,11 +141,7 @@ function parseDeployment(
   }
 }
 
-export async function discoverFoundryDeployments(
-  rawSubscriptionId: string,
-  _rawIdentity: unknown,
-  signal: AbortSignal
-) {
+export async function discoverFoundryDeployments(rawSubscriptionId: string, signal: AbortSignal) {
   const subscriptionId = z.uuid().safeParse(rawSubscriptionId)
   if (!subscriptionId.success) {
     throw new FoundryDiscoveryError('subscription')

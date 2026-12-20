@@ -22,19 +22,19 @@ export const FOUNDRY_PROVIDER_SOURCE = `export default async function(pi) {
   const anthropic = wire === 'anthropic-messages'
   let ai
   let compat
+  let loadFailure
   try {
     [ai, compat] = await Promise.all([
       import('@earendil-works/pi-ai'),
       import('@earendil-works/pi-ai/compat')
     ])
   } catch (error) {
-    throw new Error('Microsoft Foundry could not load the Pi 1.10.0 compatibility API: ' +
-      (error instanceof Error ? error.message : 'unknown import failure'))
+    loadFailure = error instanceof Error ? error.message : 'unknown import failure'
   }
-  const adapter = anthropic ? compat.streamSimpleAnthropic
-    : responses ? compat.streamSimpleOpenAIResponses
-      : compat.streamSimpleOpenAICompletions
-  if (!adapter || !ai?.createAssistantMessageEventStream) {
+  const adapter = anthropic ? compat?.streamSimpleAnthropic
+    : responses ? compat?.streamSimpleOpenAIResponses
+      : compat?.streamSimpleOpenAICompletions
+  if (!loadFailure && (!adapter || !ai?.createAssistantMessageEventStream)) {
     throw new Error('Microsoft Foundry could not find the required Pi 1.10.0 streaming functions.')
   }
   const label = anthropic ? 'Claude Messages' : responses ? 'Responses' : 'Chat Completions'
@@ -52,9 +52,15 @@ export const FOUNDRY_PROVIDER_SOURCE = `export default async function(pi) {
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     }],
     streamSimple(model, context, options) {
+      if (loadFailure) {
+        throw new Error('Microsoft Foundry could not load the Pi 1.10.0 compatibility API: ' + loadFailure)
+      }
+      if (!adapter || !ai?.createAssistantMessageEventStream) {
+        throw new Error('Microsoft Foundry could not find the required Pi 1.10.0 streaming functions.')
+      }
       const result = ai.createAssistantMessageEventStream()
       let failure = copy.interrupted
-      const stream = adapter.streamSimple({
+      const stream = adapter({
         ...model,
         api: anthropic ? 'anthropic-messages' : responses ? 'openai-responses' : 'openai-completions',
         ...(anthropic ? { compat: {
@@ -137,12 +143,23 @@ export async function piFoundryLaunch(
   release: AgentCliVersionCheck,
   exclude?: (record: StructuredAgentLaunchBasis['record']) => boolean
 ) {
+  const selected = record.options?.model
   const connection =
     !readOnly && isNativeLocalLocation(record.location) && !exclude?.(record)
       ? await availableFoundryConnection()
       : null
-  const foundry = connection ? await foundryExtension(connection, release) : undefined
-  const selected = record.options?.model
+  let foundry
+  try {
+    foundry = connection ? await foundryExtension(connection, release) : undefined
+  } catch {
+    if (selected?.startsWith(`${FOUNDRY_PROVIDER}/`)) {
+      throw new Error('Microsoft Foundry extension could not be prepared for this chat.')
+    }
+    console.error(
+      'Microsoft Foundry extension could not be prepared; it will not be available in Pi chats until fixed.'
+    )
+    return {}
+  }
   if (
     selected?.startsWith(`${FOUNDRY_PROVIDER}/`) &&
     (!foundry || selected !== `${FOUNDRY_PROVIDER}/${foundry.id}`)

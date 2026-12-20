@@ -71,16 +71,22 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
     return state
   }
   ipc.handle('foundry:list', (event) => run(event, () => store.list()))
-  ipc.handle('foundry:identities', async (event): Promise<FoundryIdentityOptionsResult> => {
-    if (!isFullTrustUIRendererMainFrame(event)) {
-      return { error: 'forbidden' }
+  ipc.handle(
+    'foundry:identities',
+    async (event, refresh: unknown): Promise<FoundryIdentityOptionsResult> => {
+      if (!isFullTrustUIRendererMainFrame(event)) {
+        return { error: 'forbidden' }
+      }
+      if (refresh !== undefined && typeof refresh !== 'boolean') {
+        return { error: 'invalid' }
+      }
+      try {
+        return { identities: await listFoundryIdentityOptions(undefined, refresh === true) }
+      } catch (error) {
+        return { error: error instanceof FoundryError ? error.code : 'entra-token' }
+      }
     }
-    try {
-      return { identities: await listFoundryIdentityOptions() }
-    } catch (error) {
-      return { error: error instanceof FoundryError ? error.code : 'entra-token' }
-    }
-  })
+  )
   async function discover(
     event: IpcMainInvokeEvent,
     action: (signal: AbortSignal) => Promise<unknown>
@@ -124,12 +130,12 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
   ipc.handle('foundry:subscriptions', (event) =>
     discover(event, async (signal) => listFoundrySubscriptions(signal))
   )
-  ipc.handle('foundry:discover-deployments', (event, raw: unknown, identity: unknown) =>
+  ipc.handle('foundry:discover-deployments', (event, raw: unknown) =>
     discover(event, async (signal) => {
       if (typeof raw !== 'string') {
         return { error: 'subscription' }
       }
-      return discoverFoundryDeployments(raw, identity, signal)
+      return discoverFoundryDeployments(raw, signal)
     })
   )
   ipc.handle('foundry:cancel-discovery', (event) => {

@@ -109,7 +109,7 @@ export type FoundryIdentityOptionsResult =
   | { error: FoundryFailure }
 export type FoundryApi = {
   list(): Promise<FoundryResult>
-  listIdentities(): Promise<FoundryIdentityOptionsResult>
+  listIdentities(refresh?: boolean): Promise<FoundryIdentityOptionsResult>
   save(input: FoundryDraft): Promise<FoundryResult>
   remove(revision: string): Promise<FoundryResult>
   check(input: FoundryDraft, id: string): Promise<FoundryResult>

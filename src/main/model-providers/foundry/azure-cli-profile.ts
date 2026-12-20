@@ -27,6 +27,7 @@ export type FoundryTokenIdentityResolver = (
   selection: FoundryIdentitySelection | undefined,
   signal: AbortSignal
 ) => Promise<FoundryTokenIdentity>
+type AzureCliRunner = (args: string[], signal: AbortSignal) => Promise<string>
 
 const accountId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const accountSchema = lazyZodSchema(() =>
@@ -62,6 +63,12 @@ function safeSubscriptionName(value?: string | null) {
 }
 
 let accountCache: { accounts: CliAccount[]; validUntil: number } | undefined
+let defaultAccountCache: { account: CliAccount; validUntil: number } | undefined
+
+export function invalidateFoundryIdentityCache() {
+  accountCache = undefined
+  defaultAccountCache = undefined
+}
 
 export function parseAzureCliAccounts(stdout: string): CliAccount[] {
   let parsed: unknown
@@ -95,12 +102,15 @@ export function parseAzureCliAccounts(stdout: string): CliAccount[] {
   })
 }
 
-async function readAccounts(signal: AbortSignal): Promise<CliAccount[]> {
+async function readAccounts(
+  signal: AbortSignal,
+  runner: AzureCliRunner = runAzureCli
+): Promise<CliAccount[]> {
   const cached = accountCache
   if (cached && cached.validUntil > Date.now()) {
     return cached.accounts
   }
-  const stdout = await runAzureCli(
+  const stdout = await runner(
     [
       'account',
       'list',
@@ -160,14 +170,24 @@ export function buildFoundryIdentityOptions(
 }
 
 export async function listFoundryIdentityOptions(
-  signal = new AbortController().signal
+  signal = new AbortController().signal,
+  refresh = false
 ): Promise<FoundryIdentityOptions> {
+  if (refresh) {
+    invalidateFoundryIdentityCache()
+  }
   const accounts = await readAccounts(signal)
   return buildFoundryIdentityOptions(accounts, readTenantIds(accounts))
 }
 
-async function readDefaultAccount(signal: AbortSignal): Promise<CliAccount> {
-  const stdout = await runAzureCli(
+async function readDefaultAccount(
+  signal: AbortSignal,
+  runner: AzureCliRunner = runAzureCli
+): Promise<CliAccount> {
+  if (defaultAccountCache && defaultAccountCache.validUntil > Date.now()) {
+    return defaultAccountCache.account
+  }
+  const stdout = await runner(
     [
       'account',
       'show',
@@ -191,15 +211,17 @@ async function readDefaultAccount(signal: AbortSignal): Promise<CliAccount> {
   if (!selected) {
     throw new FoundryError('entra-login')
   }
+  defaultAccountCache = { account: selected, validUntil: Date.now() + 300000 }
   return selected
 }
 
-export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
-  selection,
-  signal
-) => {
+export async function resolveFoundryTokenIdentity(
+  selection: FoundryIdentitySelection | undefined,
+  signal: AbortSignal,
+  runner: AzureCliRunner = runAzureCli
+): Promise<FoundryTokenIdentity> {
   if (!selection || selection.kind === 'default') {
-    const selected = await readDefaultAccount(signal)
+    const selected = await readDefaultAccount(signal, runner)
     return {
       kind: 'default',
       tenantId: selected.tenantId.toLowerCase(),
@@ -208,7 +230,7 @@ export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
     }
   }
 
-  const accounts = await readAccounts(signal)
+  const accounts = await readAccounts(signal, runner)
   if (selection.kind === 'subscription') {
     const selected = accounts.find(
       (account) =>
@@ -260,9 +282,10 @@ export const resolveFoundryTokenIdentity: FoundryTokenIdentityResolver = async (
 
 export async function resolveFoundrySubscriptionIdentity(
   subscriptionId: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  runner: AzureCliRunner = runAzureCli
 ): Promise<FoundryTokenIdentity> {
-  const accounts = await readAccounts(signal)
+  const accounts = await readAccounts(signal, runner)
   const selected = accounts.find(
     (account) => account.subscriptionId.toLowerCase() === subscriptionId.toLowerCase()
   )
