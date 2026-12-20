@@ -6,7 +6,8 @@ import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { FoundryWire } from '../../../shared/model-providers/foundry-connection'
 import type { FoundryStore } from './connection-store'
 import { FoundryError } from './foundry-error'
-import { classifyFailure, requestFoundry } from './openai-v1'
+import { classifyFailure, requestFoundry } from './inference'
+import { anthropicPayload } from './anthropic-messages'
 
 const payload = lazyZodSchema(() =>
   z.object({
@@ -56,6 +57,12 @@ const chatPayload = lazyZodSchema(() =>
   })
 )
 
+const schemas = {
+  'openai-responses': payload,
+  'openai-chat-completions': chatPayload,
+  'anthropic-messages': anthropicPayload
+}
+
 async function parseRequest(req: IncomingMessage, id: string, wire: FoundryWire) {
   const chunks: Buffer[] = []
   let size = 0
@@ -72,10 +79,11 @@ async function parseRequest(req: IncomingMessage, id: string, wire: FoundryWire)
   } catch {
     throw new FoundryError('invalid')
   }
-  const value = (wire === 'openai-responses' ? payload : chatPayload).safeParse(body)
+  const value = schemas[wire].safeParse(body)
   if (!value.success || value.data.model !== id) {
     throw new FoundryError('invalid')
   }
+
   return value.data
 }
 

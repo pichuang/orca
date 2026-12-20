@@ -226,3 +226,31 @@ it('requires explicit approval to reseal legacy Entra metadata and rotates the m
   await expect(store.resolve(id)).rejects.toMatchObject({ code: 'removed' })
   expect(await store.available()).toMatchObject({ wire: 'openai-chat-completions' })
 })
+
+it('binds Claude Messages to the configured Foundry resource without guessing another host', async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), 'orca-foundry-'))
+  const store = new FoundryStore(join(directory.path, 'connection.json'))
+  const draft = {
+    wire: 'anthropic-messages',
+    deployment: 'claude-demo',
+    auth: { kind: 'api-key', apiKey: 'example' },
+    revision: null
+  }
+  for (const endpoint of [
+    'https://example.openai.azure.com',
+    'https://example.services.ai.azure.com/openai/v1',
+    'https://example.services.ai.azure.com/anthropic/v1/messages?version=2023-06-01'
+  ]) {
+    await expect(store.prepareTest({ ...draft, endpoint })).rejects.toMatchObject({
+      code: 'endpoint'
+    })
+  }
+  const { target } = await store.prepareTest({
+    ...draft,
+    endpoint: 'https://example.services.ai.azure.com/anthropic/v1/messages'
+  })
+  expect(target).toMatchObject({
+    endpoint: 'https://example.services.ai.azure.com',
+    wire: 'anthropic-messages'
+  })
+})

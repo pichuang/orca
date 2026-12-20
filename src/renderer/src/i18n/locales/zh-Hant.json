@@ -35966,6 +35966,8 @@
     "wire": "模型 API",
     "responses": "OpenAI Responses",
     "chatCompletions": "OpenAI Chat Completions",
+    "anthropicMessages": "Claude Messages",
+    "anthropicExample": "https://example.services.ai.azure.com/anthropic/v1/messages",
     "auth": "驗證方式",
     "entra": "Microsoft Entra ID",
     "scope": "權杖範圍",

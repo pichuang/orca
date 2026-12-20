@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import type { FoundryFailure } from '../../../shared/model-providers/foundry-connection'
+import type {
+  FoundryFailure,
+  FoundryWire
+} from '../../../shared/model-providers/foundry-connection'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { mainSessionFetch } from '../../network/main-session-fetch'
 import type { FoundryStore, FoundryTarget } from './connection-store'
@@ -12,7 +15,11 @@ const statuses: Record<number, FoundryFailure> = {
 
 const upstreamError = lazyZodSchema(() =>
   z.object({
-    error: z.object({ code: z.string().optional(), message: z.string().optional() })
+    error: z.object({
+      code: z.string().optional(),
+      type: z.string().optional(),
+      message: z.string().optional()
+    })
   })
 )
 
@@ -38,6 +45,12 @@ async function classifyResponse(response: Response, entra: boolean): Promise<Fou
     const message = parsed.data?.error.message ?? ''
     if (status === 400) {
       if (code === 'context_length_exceeded') {
+        return 'context-length'
+      }
+      if (
+        parsed.data?.error.type === 'invalid_request_error' &&
+        /^prompt is too long\b/i.test(message)
+      ) {
         return 'context-length'
       }
       if (code === 'content_filter' || code === 'responsibleaipolicyviolation') {
@@ -114,19 +127,26 @@ export async function requestFoundry(
 ) {
   const auth = await target.authorize(signal)
   signal.throwIfAborted()
-  const responses = target.wire === 'openai-responses'
-  const path = responses ? '/openai/v1/responses' : '/openai/v1/chat/completions'
-  const response = await mainSessionFetch(`${target.endpoint}${path}`, {
+  const anthropic = target.wire === 'anthropic-messages'
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (anthropic) {
+    headers['anthropic-version'] = '2023-06-01'
+  }
+  if (auth.kind === 'entra') {
+    headers.authorization = `Bearer ${auth.token}`
+  } else {
+    headers[anthropic ? 'x-api-key' : 'api-key'] = auth.key
+  }
+  const response = await mainSessionFetch(`${target.endpoint}${paths[target.wire]}`, {
     method: 'POST',
     redirect: 'manual',
     signal,
-    headers: {
-      'content-type': 'application/json',
-      ...(auth.kind === 'entra'
-        ? { authorization: `Bearer ${auth.token}` }
-        : { 'api-key': auth.key })
-    },
-    body: JSON.stringify({ ...payload, model: target.deployment, store: false })
+    headers,
+    body: JSON.stringify({
+      ...payload,
+      model: target.deployment,
+      ...(anthropic ? {} : { store: false })
+    })
   })
   if (!response.ok || !response.body) {
     const { status } = response
@@ -145,33 +165,45 @@ export async function requestFoundry(
   return response.body
 }
 
-const responsesProbe = lazyZodSchema(() =>
-  z.object({ status: z.enum(['completed', 'incomplete']) })
-)
-const chatProbe = lazyZodSchema(() =>
-  z.object({
-    choices: z.array(z.object({ finish_reason: z.enum(['stop', 'length']) })).min(1)
-  })
-)
+const paths: Record<FoundryWire, string> = {
+  'openai-responses': '/openai/v1/responses',
+  'openai-chat-completions': '/openai/v1/chat/completions',
+  'anthropic-messages': '/anthropic/v1/messages'
+}
+
+const probeMessages = [{ role: 'user', content: 'Reply OK' }]
+const probes = {
+  'openai-responses': {
+    request: { input: 'Reply OK', max_output_tokens: 32, stream: false },
+    response: lazyZodSchema(() => z.object({ status: z.enum(['completed', 'incomplete']) }))
+  },
+  'openai-chat-completions': {
+    request: { messages: probeMessages, max_completion_tokens: 32, stream: false },
+    response: lazyZodSchema(() =>
+      z.object({
+        choices: z.array(z.object({ finish_reason: z.enum(['stop', 'length']) })).min(1)
+      })
+    )
+  },
+  'anthropic-messages': {
+    request: { messages: probeMessages, max_tokens: 32, stream: false },
+    response: lazyZodSchema(() =>
+      z.object({
+        type: z.literal('message'),
+        stop_reason: z.enum(['end_turn', 'max_tokens', 'stop_sequence'])
+      })
+    )
+  }
+}
 
 export async function testDeployment(store: FoundryStore, input: unknown, signal: AbortSignal) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
   const draft = await store.prepareTest(input)
   try {
-    const responses = draft.target.wire === 'openai-responses'
-    const body = await requestFoundry(
-      draft.target,
-      responses
-        ? { input: 'Reply OK', max_output_tokens: 32, stream: false }
-        : {
-            messages: [{ role: 'user', content: 'Reply OK' }],
-            max_completion_tokens: 32,
-            stream: false
-          },
-      timeout
-    )
+    const probe = probes[draft.target.wire]
+    const body = await requestFoundry(draft.target, probe.request, timeout)
     const result = await readJson(body)
-    if (!(responses ? responsesProbe : chatProbe).safeParse(result).success) {
+    if (!probe.response.safeParse(result).success) {
       throw new FoundryError('response')
     }
     const state = await store.list()

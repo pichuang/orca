@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import {
   DEFAULT_FOUNDRY_WIRE,
   FOUNDRY_TOKEN_SCOPES,
-  FOUNDRY_WIRES,
   type FoundryApi,
   type FoundryAuth,
   type FoundryFailure,
@@ -18,6 +17,7 @@ import { forgetHostModelCatalogSnapshots } from '@/runtime/native-chat/model-cat
 import { SettingsSearchScope } from '../../section-layout/settings-section-search-context'
 import { matchesSettingsSearch } from '../../search/settings-search'
 import { foundryError } from './foundry-error'
+import { FoundryWireSelect, foundryEndpointPlaceholder } from './FoundryWireSelect'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -192,7 +192,7 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 spellCheck={false}
                 value={endpoint}
                 onChange={(event) => setEndpoint(event.target.value)}
-                placeholder={t('foundry.example', 'https://example.services.ai.azure.com')}
+                placeholder={foundryEndpointPlaceholder(wire, t)}
                 aria-invalid={error === 'endpoint'}
                 aria-describedby={error === 'endpoint' ? 'foundry-error' : undefined}
               />
@@ -208,32 +208,14 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 aria-describedby={error === 'deployment' ? 'foundry-error' : undefined}
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="foundry-wire">{t('foundry.wire', 'Model API')}</Label>
-              <Select
-                value={wire}
-                onValueChange={(value) => {
-                  const selected = FOUNDRY_WIRES.find((option) => option === value)
-                  if (selected) {
-                    setWire(selected)
-                    clearFeedback()
-                  }
-                }}
-                disabled={!state || !!busy}
-              >
-                <SelectTrigger id="foundry-wire" size="sm" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="openai-responses">
-                    {t('foundry.responses', 'OpenAI Responses')}
-                  </SelectItem>
-                  <SelectItem value="openai-chat-completions">
-                    {t('foundry.chatCompletions', 'OpenAI Chat Completions')}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <FoundryWireSelect
+              wire={wire}
+              disabled={!state || !!busy}
+              onChange={(selected) => {
+                setWire(selected)
+                clearFeedback()
+              }}
+            />
             <div className="space-y-1">
               <Label htmlFor="foundry-auth">{t('foundry.auth', 'Authentication')}</Label>
               <Select

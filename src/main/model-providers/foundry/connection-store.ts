@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { z } from 'zod'
-import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
+import type { z } from 'zod'
 import { getAppEnvironment, hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import {
-  DEFAULT_FOUNDRY_WIRE,
   FOUNDRY_PROVIDER,
-  FOUNDRY_TOKEN_SCOPES,
-  FOUNDRY_WIRES,
   type FoundryConnection,
   type FoundryState,
+  type FoundryTokenScope,
   type FoundryWire
 } from '../../../shared/model-providers/foundry-connection'
 import { inCredentialFileOrder, stageCredentialFile } from '../../credentials/credential-file-io'
@@ -18,6 +15,12 @@ import { requireEncryptedSecretStore } from '../../credentials/project-secrets/p
 import { FoundryError } from './foundry-error'
 import { FoundryEntraCache, readAzureCliToken, type FoundryTokenSource } from './entra-credential'
 import type { AgentSessionModelCatalogResult } from '../../../shared/agent-session/agent-session-wire'
+import {
+  foundryDraft as draft,
+  foundryEnvelope as envelope,
+  sealedFoundryConnection as sealed,
+  type foundryEntry as entry
+} from './connection-schema'
 
 type FoundryAuthorization =
   | { kind: 'api-key'; key: string }
@@ -29,67 +32,6 @@ export type FoundryTarget = {
   wire: FoundryWire
   authorize(signal: AbortSignal): Promise<FoundryAuthorization>
 }
-
-const endpoint = lazyZodSchema(() =>
-  z
-    .string()
-    .max(256)
-    .regex(
-      /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:services\.ai|openai)\.azure\.com(?:\/openai\/v1)?\/?$/i
-    )
-)
-const deployment = lazyZodSchema(() => z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/))
-const apiKey = lazyZodSchema(() =>
-  z
-    .string()
-    .max(4096)
-    .regex(/^[!-~]+$/)
-)
-const entraAuth = lazyZodSchema(() =>
-  z.strictObject({ kind: z.literal('entra'), scope: z.enum(FOUNDRY_TOKEN_SCOPES) })
-)
-const draft = lazyZodSchema(() =>
-  z.strictObject({
-    endpoint,
-    deployment,
-    wire: z.enum(FOUNDRY_WIRES).default(DEFAULT_FOUNDRY_WIRE),
-    auth: z.discriminatedUnion('kind', [
-      z.strictObject({ kind: z.literal('api-key'), apiKey: z.union([apiKey, z.literal('')]) }),
-      entraAuth
-    ]),
-    revision: z.uuid().nullable()
-  })
-)
-const connection = lazyZodSchema(() =>
-  z.strictObject({
-    endpoint,
-    deployment,
-    id: z.uuid(),
-    wire: z.enum(FOUNDRY_WIRES).default(DEFAULT_FOUNDRY_WIRE)
-  })
-)
-const entry = lazyZodSchema(() =>
-  z.union([
-    z.strictObject({ connection, ciphertext: z.base64().min(1) }),
-    z.strictObject({ connection, auth: entraAuth, ciphertext: z.base64().min(1).optional() })
-  ])
-)
-const envelope = lazyZodSchema(() =>
-  z.strictObject({
-    schemaVersion: z.literal(1),
-    revision: z.uuid(),
-    entry: entry.nullable()
-  })
-)
-const sealed = lazyZodSchema(() =>
-  z.strictObject({
-    schemaVersion: z.literal(1),
-    revision: z.uuid(),
-    connection,
-    apiKey: apiKey.optional(),
-    auth: entraAuth.optional()
-  })
-)
 
 function publicConnection(value?: z.infer<typeof entry> | null): FoundryConnection | null {
   return value
@@ -183,10 +125,7 @@ export class FoundryStore {
 
   private async unlock(
     data: z.infer<typeof envelope> | null
-  ): Promise<
-    | { kind: 'api-key'; key: string }
-    | { kind: 'entra'; scope: (typeof FOUNDRY_TOKEN_SCOPES)[number] }
-  > {
+  ): Promise<{ kind: 'api-key'; key: string } | { kind: 'entra'; scope: FoundryTokenScope }> {
     try {
       if (!data?.entry?.ciphertext) {
         throw new FoundryError('storage')

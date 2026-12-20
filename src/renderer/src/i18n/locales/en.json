@@ -35980,6 +35980,8 @@
     "wire": "Model API",
     "responses": "OpenAI Responses",
     "chatCompletions": "OpenAI Chat Completions",
+    "anthropicMessages": "Claude Messages",
+    "anthropicExample": "https://example.services.ai.azure.com/anthropic/v1/messages",
     "auth": "Authentication",
     "entra": "Microsoft Entra ID",
     "scope": "Token scope",

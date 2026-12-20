@@ -19,13 +19,15 @@ const SOURCE = `export default async function(pi) {
   if (!config) return
   const { id, deployment, wire } = JSON.parse(config)
   const responses = wire === 'openai-responses'
+  const anthropic = wire === 'anthropic-messages'
   const [ai, adapter] = await Promise.all([
     import('@earendil-works/pi-ai'),
-    responses
-      ? import('@earendil-works/pi-ai/api/openai-responses')
-      : import('@earendil-works/pi-ai/api/openai-completions')
+    anthropic ? import('@earendil-works/pi-ai/api/anthropic-messages')
+      : responses ? import('@earendil-works/pi-ai/api/openai-responses')
+        : import('@earendil-works/pi-ai/api/openai-completions')
   ]).catch(() => [])
   if (!adapter?.streamSimple || !ai?.createAssistantMessageEventStream) return
+  const label = anthropic ? 'Claude Messages' : responses ? 'Responses' : 'Chat Completions'
   const copy = ${JSON.stringify(FOUNDRY_COPY)}
   let ui
   pi.on('session_start', (_event, ctx) => { ui = ctx.ui })
@@ -35,7 +37,7 @@ const SOURCE = `export default async function(pi) {
     apiKey: 'orca-managed',
     baseUrl: 'https://foundry.invalid/v1',
     models: [{
-      id, name: 'Microsoft Foundry · ' + deployment + (responses ? ' (Responses)' : ' (Chat Completions)'),
+      id, name: 'Microsoft Foundry · ' + deployment + ' (' + label + ')',
       reasoning: false, input: ['text'], contextWindow: 128000, maxTokens: 8192,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     }],
@@ -44,8 +46,10 @@ const SOURCE = `export default async function(pi) {
       let failure = copy.interrupted
       const stream = adapter.streamSimple({
         ...model,
-        api: responses ? 'openai-responses' : 'openai-completions',
-        ...(responses ? {} : { compat: {
+        api: anthropic ? 'anthropic-messages' : responses ? 'openai-responses' : 'openai-completions',
+        ...(anthropic ? { compat: {
+          supportsMessageThreads: false, supportsEagerToolInputStreaming: false
+        } } : responses ? {} : { compat: {
           supportsUsageInStreaming: true, maxTokensField: 'max_completion_tokens',
           supportsStore: false, supportsDeveloperRole: true
         } })

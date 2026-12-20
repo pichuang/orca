@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { expect, it } from 'vitest'
 import { issueFoundryRequest } from './request-bridge'
 import type { FoundryTarget } from './connection-store'
-import { requestFoundry } from './openai-v1'
+import { requestFoundry } from './inference'
 
 it.each(['api-key', 'entra'])(
   'binds a single Responses stream to its own ticket and substitutes host %s credentials',
@@ -121,3 +121,97 @@ it('never changes the Chat Completions wire or invalidates a valid token on 401 
   expect(invalidations).toBe(1)
   expect(requests).toEqual(['/openai/v1/chat/completions', '/openai/v1/chat/completions'])
 })
+
+it.each(['api-key', 'entra'] as const)(
+  'forwards only text and tool fields using Claude %s credentials',
+  async (kind) => {
+    const id = randomUUID()
+    const requests: unknown[] = []
+    await using upstream = createServer(async (req, res) => {
+      let body = ''
+      for await (const chunk of req) {
+        body += chunk
+      }
+      requests.push({
+        path: req.url,
+        authorization: req.headers.authorization,
+        key: req.headers['x-api-key'],
+        openaiKey: req.headers['api-key'],
+        version: req.headers['anthropic-version'],
+        beta: req.headers['anthropic-beta'],
+        body: JSON.parse(body)
+      })
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end('event: message_stop\ndata: {"type":"message_stop"}\n\n')
+    })
+    upstream.listen(0, '127.0.0.1')
+    await once(upstream, 'listening')
+    const address = upstream.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('Missing test server')
+    }
+    const lifetime = new AbortController()
+    const store = {
+      resolve: async (): Promise<FoundryTarget> => ({
+        wire: 'anthropic-messages',
+        endpoint: `http://127.0.0.1:${address.port}`,
+        deployment: 'claude-demo',
+        authorize: async () =>
+          kind === 'api-key' ? { kind, key: 'secret' } : { kind, token: 'secret' }
+      })
+    }
+    const messages = [
+      {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'toolu_demo', name: 'lookup', input: { n: 1 } }]
+      },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'toolu_demo',
+            content: [{ type: 'text', text: 'one' }]
+          }
+        ]
+      }
+    ]
+    const send = async (input: unknown) => {
+      const { port, token } = JSON.parse(await issueFoundryRequest(store, id, lifetime.signal))
+      return fetch(`http://127.0.0.1:${port}/inference`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'anthropic-beta': 'ignored' },
+        body: JSON.stringify(input)
+      })
+    }
+    try {
+      const base = { model: id, stream: true, max_tokens: 32 }
+      const unsupported = await send({
+        ...base,
+        messages: [{ role: 'user', content: [{ type: 'image', source: {} }] }]
+      })
+      expect(unsupported.headers.get('x-orca-foundry-error')).toBe('invalid')
+      await unsupported.text()
+      const response = await send({
+        ...base,
+        messages,
+        thinking: { type: 'enabled' },
+        store: true
+      })
+      expect(await response.text()).toContain('event: message_stop')
+      expect(requests).toEqual([
+        {
+          path: '/anthropic/v1/messages',
+          authorization: kind === 'entra' ? 'Bearer secret' : undefined,
+          key: kind === 'api-key' ? 'secret' : undefined,
+          openaiKey: undefined,
+          beta: undefined,
+          version: '2023-06-01',
+          body: { ...base, model: 'claude-demo', messages }
+        }
+      ])
+    } finally {
+      lifetime.abort()
+    }
+  }
+)
