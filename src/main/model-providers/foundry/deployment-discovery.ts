@@ -23,10 +23,8 @@ import { FoundryError } from './foundry-error'
 
 export { FoundryDiscoveryError }
 
-export async function listFoundrySubscriptions(signal: AbortSignal, refresh = false) {
-  if (refresh) {
-    invalidateFoundryIdentityCache()
-  }
+export async function listFoundrySubscriptions(signal: AbortSignal, _refresh = false) {
+  invalidateFoundryIdentityCache()
   return readFoundrySubscriptions(signal)
 }
 
