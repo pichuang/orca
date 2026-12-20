@@ -13,6 +13,8 @@ export const FOUNDRY_COPY = {
   'entra-login': 'Run az login on this computer with an account in the resource tenant.',
   'entra-tenant':
     'The Azure CLI account is not authorized in this tenant. Sign in to the resource tenant.',
+  'entra-identity':
+    'The saved Azure CLI identity selection is unavailable. Reopen Settings and choose an available profile entry.',
   'entra-token':
     'Azure CLI could not provide a token. Check your CLI version, sign-in and network.',
   'entra-scope': 'Check that the token scope is supported by this resource and tenant.',

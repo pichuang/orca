@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
 import type {
   FoundryDraft,
+  FoundryIdentitySelection,
   FoundryTokenScope
 } from '../../../shared/model-providers/foundry-connection'
 import {
@@ -15,6 +16,7 @@ import {
   type SecretStore
 } from '../../../shared/secure-storage/secret-store'
 import { FoundryStore } from './connection-store'
+import type { FoundryTokenIdentity } from './azure-cli-profile'
 
 const previous = hasSecretStore() ? getSecretStore() : null
 afterEach(() => {
@@ -138,10 +140,20 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
   await using directory = await mkdtempDisposable(join(tmpdir(), 'orca-foundry-'))
   const path = join(directory.path, 'connection.json')
   const scopes: FoundryTokenScope[] = []
-  const store = new FoundryStore(path, async (scope) => {
-    scopes.push(scope)
-    return { token: `memory-only-${scopes.length}`, expiresAt: Date.now() + 90000 }
-  })
+  const defaultIdentity: FoundryTokenIdentity = {
+    kind: 'default',
+    tenantId: 'd83c8ad5-3408-4e31-b996-b4037139c39b',
+    subscriptionId: '95e8a482-693e-42a8-9034-d9ec8f501287',
+    userFingerprint: 'profile-fingerprint'
+  }
+  const store = new FoundryStore(
+    path,
+    async (scope) => {
+      scopes.push(scope)
+      return { token: `memory-only-${scopes.length}`, expiresAt: Date.now() + 90000 }
+    },
+    async () => defaultIdentity
+  )
   setSecretStore(keychain())
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
@@ -177,6 +189,7 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
       revision: saved.revision,
       auth: { kind: 'entra', scope: 'https://ai.azure.com/.default' }
     })
+
     await expect(target.authorize(signal)).rejects.toMatchObject({ code: 'conflict' })
     const current = await store.resolve(id)
     expect(await current.authorize(signal)).toMatchObject({ kind: 'entra', token: 'memory-only-4' })
@@ -199,6 +212,75 @@ it('keeps Entra tokens out of settings and refreshes a shared token before expir
     store.clearTokens()
     vi.useRealTimers()
   }
+})
+
+it('persists only an opaque profile selection and resolves it before requesting a token', async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), 'orca-foundry-'))
+  const path = join(directory.path, 'connection.json')
+  const subscriptionId = '95e8a482-693e-42a8-9034-d9ec8f501287'
+  const tenantId = 'd83c8ad5-3408-4e31-b996-b4037139c39b'
+  const selection: FoundryIdentitySelection = {
+    kind: 'subscription',
+    reference: `sub_${'a'.repeat(64)}`
+  }
+  const identity: FoundryTokenIdentity = {
+    kind: 'subscription',
+    subscriptionId,
+    tenantId,
+    userFingerprint: 'profile-fingerprint'
+  }
+  const usedIdentities: FoundryTokenIdentity[] = []
+  const resolveIdentity = async (value?: FoundryIdentitySelection) => {
+    if (value?.kind !== 'subscription' || value.reference !== selection.reference) {
+      throw new Error('Unavailable profile selection')
+    }
+    return identity
+  }
+  const store = new FoundryStore(
+    path,
+    async (_scope, _signal, selectedIdentity) => {
+      usedIdentities.push(selectedIdentity)
+      return { token: 'memory-only-token', expiresAt: Date.now() + 90000 }
+    },
+    resolveIdentity
+  )
+  setSecretStore(keychain())
+
+  const saved = await store.save({
+    revision: null,
+    endpoint: 'https://example.openai.azure.com',
+    deployment: 'demo',
+    auth: {
+      kind: 'entra',
+      scope: 'https://ai.azure.com/.default',
+      identity: selection
+    }
+  })
+  const contents = await readFile(path, 'utf8')
+  expect(contents).not.toContain(subscriptionId)
+  expect(contents).not.toContain(tenantId)
+  expect(contents).not.toContain('memory-only-token')
+  expect(JSON.stringify(await store.list())).not.toContain(subscriptionId)
+  expect(JSON.stringify(await store.list())).not.toContain(tenantId)
+  expect((await store.list()).connection?.auth).toMatchObject({ identity: selection })
+
+  const token = await (
+    await store.resolve(saved.connection!.id)
+  ).authorize(new AbortController().signal)
+  expect(token).toMatchObject({ kind: 'entra', token: 'memory-only-token' })
+  expect(usedIdentities).toEqual([identity])
+  await expect(
+    store.save({
+      revision: saved.revision,
+      endpoint: 'https://example.openai.azure.com',
+      deployment: 'demo',
+      auth: {
+        kind: 'entra',
+        scope: 'https://ai.azure.com/.default',
+        identity: { kind: 'subscription', reference: `sub_${'b'.repeat(64)}` }
+      }
+    })
+  ).rejects.toThrow()
 })
 
 it('requires explicit approval to reseal legacy Entra metadata and rotates the model ID when its API changes', async () => {

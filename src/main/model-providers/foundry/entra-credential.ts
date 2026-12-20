@@ -4,17 +4,18 @@ import type {
   FoundryFailure,
   FoundryTokenScope
 } from '../../../shared/model-providers/foundry-connection'
-import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
 import { getSystem32ExePath, resolveWindowsCommand } from '../../windows/windows-command-paths'
 import { FoundryError } from './foundry-error'
+import type { FoundryTokenIdentity } from './azure-cli-profile'
 
-type AccessToken = { token: string; expiresAt: number }
+export type FoundryAccessToken = { token: string; expiresAt: number }
 export type FoundryTokenSource = (
   scope: FoundryTokenScope,
-  signal: AbortSignal
-) => Promise<AccessToken>
+  signal: AbortSignal,
+  identity: FoundryTokenIdentity
+) => Promise<FoundryAccessToken>
 
-function parseToken(stdout: string): AccessToken {
+function parseToken(stdout: string): FoundryAccessToken {
   let value: unknown
   try {
     value = JSON.parse(stdout)
@@ -50,24 +51,13 @@ function cliFailure(stderr: string): FoundryFailure {
   return 'entra-token'
 }
 
-export const readAzureCliToken: FoundryTokenSource = async (scope, signal) => {
+export async function runAzureCli(args: string[], signal: AbortSignal) {
   const env = {
     ...process.env,
     AZURE_LOGGING_ENABLE_LOG_FILE: 'false',
     AZURE_CORE_COLLECT_TELEMETRY: 'false'
   }
   const az = resolveWindowsCommand('az', env)
-  const args = [
-    'account',
-    'get-access-token',
-    '--scope',
-    scope,
-    '--output',
-    'json',
-    '--query',
-    '{accessToken:accessToken,expires_on:expires_on}',
-    '--only-show-errors'
-  ]
   const shim = process.platform === 'win32' && /\.(cmd|bat)$/i.test(az)
   const result = await runProcess({
     program: shim ? getSystem32ExePath('cmd.exe', env) : az,
@@ -97,70 +87,30 @@ export const readAzureCliToken: FoundryTokenSource = async (scope, signal) => {
   if (result.code !== 0) {
     throw new FoundryError(cliFailure(result.stderr))
   }
-  return parseToken(result.stdout)
+  return result.stdout
 }
 
-export class FoundryEntraCache {
-  private entry?: {
-    revision: string
-    scope: FoundryTokenScope
-    controller: AbortController
-    pending: Promise<AccessToken>
-    token?: AccessToken
-    validUntil?: number
-    timer?: ReturnType<typeof setTimeout>
-  }
+export function buildAzureCliTokenArgs(scope: FoundryTokenScope, identity: FoundryTokenIdentity) {
+  const selectionArgs =
+    identity.kind === 'subscription'
+      ? ['--subscription', identity.subscriptionId]
+      : identity.kind === 'tenant'
+        ? ['--tenant', identity.tenantId]
+        : []
+  return [
+    'account',
+    'get-access-token',
+    '--scope',
+    scope,
+    ...selectionArgs,
+    '--output',
+    'json',
+    '--query',
+    '{accessToken:accessToken,expires_on:expires_on}',
+    '--only-show-errors'
+  ]
+}
 
-  constructor(private readonly source: FoundryTokenSource) {}
-
-  clear() {
-    const entry = this.entry
-    this.entry = undefined
-    clearTimeout(entry?.timer)
-    entry?.controller.abort()
-  }
-
-  get(revision: string, scope: FoundryTokenScope, signal: AbortSignal) {
-    signal.throwIfAborted()
-    let entry = this.entry
-    if (
-      entry?.revision !== revision ||
-      entry.scope !== scope ||
-      (entry.validUntil !== undefined && entry.validUntil <= Date.now())
-    ) {
-      this.clear()
-      const controller = new AbortController()
-      const refresh = {
-        revision,
-        scope,
-        controller,
-        pending: this.source(scope, controller.signal)
-      }
-      entry = this.entry = refresh
-      void refresh.pending.then(
-        (token) => {
-          if (this.entry === refresh) {
-            this.entry.token = token
-            // CLI account changes are not observable here; limit reuse even for long-lived tokens.
-            const now = Date.now()
-            const ttl = Math.max(0, Math.min(300000, token.expiresAt - now - 60000))
-            this.entry.validUntil = now + ttl
-            this.entry.timer = setTimeout(() => this.clear(), ttl).unref()
-          }
-        },
-        () => {
-          if (this.entry === refresh) {
-            this.clear()
-          }
-        }
-      )
-    }
-    return waitForPromiseWithSignal(entry.pending, signal)
-  }
-
-  invalidate(token: AccessToken) {
-    if (this.entry?.token === token) {
-      this.clear()
-    }
-  }
+export const readAzureCliToken: FoundryTokenSource = async (scope, signal, identity) => {
+  return parseToken(await runAzureCli(buildAzureCliTokenArgs(scope, identity), signal))
 }

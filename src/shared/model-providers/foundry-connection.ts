@@ -10,7 +10,25 @@ export type FoundryWire = (typeof FOUNDRY_WIRES)[number]
 export const DEFAULT_FOUNDRY_WIRE: FoundryWire = 'openai-responses'
 export const FOUNDRY_PROVIDER = 'orca-foundry'
 
-export type FoundryAuth = { kind: 'api-key' } | { kind: 'entra'; scope: FoundryTokenScope }
+export type FoundryIdentitySelection =
+  | { kind: 'default' }
+  | { kind: 'subscription'; reference: string }
+  | { kind: 'tenant'; reference: string }
+
+export type FoundryIdentityChoice = {
+  reference: string
+  label: string
+  tenantNumber?: number
+}
+
+export type FoundryIdentityOptions = {
+  subscriptions: FoundryIdentityChoice[]
+  tenants: FoundryIdentityChoice[]
+}
+
+export type FoundryAuth =
+  | { kind: 'api-key' }
+  | { kind: 'entra'; scope: FoundryTokenScope; identity?: FoundryIdentitySelection }
 
 export type FoundryConnection = {
   id: string
@@ -40,6 +58,7 @@ export type FoundryFailure =
   | 'entra-cli'
   | 'entra-login'
   | 'entra-tenant'
+  | 'entra-identity'
   | 'entra-token'
   | 'entra-scope'
   | 'entra-unauthorized'
@@ -59,8 +78,12 @@ export type FoundryFailure =
   | 'response'
 
 export type FoundryResult = { state: FoundryState } | { error: FoundryFailure }
+export type FoundryIdentityOptionsResult =
+  | { identities: FoundryIdentityOptions }
+  | { error: FoundryFailure }
 export type FoundryApi = {
   list(): Promise<FoundryResult>
+  listIdentities(): Promise<FoundryIdentityOptionsResult>
   save(input: FoundryDraft): Promise<FoundryResult>
   remove(revision: string): Promise<FoundryResult>
   test(input: FoundryDraft, id: string): Promise<FoundryResult>

@@ -4,11 +4,13 @@ import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment
 import type { IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import type {
+  FoundryIdentityOptionsResult,
   FoundryResult,
   FoundryState
 } from '../../../shared/model-providers/foundry-connection'
 import { desktopFoundryStore } from '../../model-providers/foundry/connection-store'
 import { FoundryError } from '../../model-providers/foundry/foundry-error'
+import { listFoundryIdentityOptions } from '../../model-providers/foundry/azure-cli-profile'
 import { testDeployment } from '../../model-providers/foundry/openai-v1'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import { isFullTrustUIRendererMainFrame } from '../ui'
@@ -52,6 +54,16 @@ export function registerFoundryHandlers(ipc: IpcHandleRegistrar) {
     return state
   }
   ipc.handle('foundry:list', (event) => run(event, () => store.list()))
+  ipc.handle('foundry:identities', async (event): Promise<FoundryIdentityOptionsResult> => {
+    if (!isFullTrustUIRendererMainFrame(event)) {
+      return { error: 'forbidden' }
+    }
+    try {
+      return { identities: await listFoundryIdentityOptions() }
+    } catch (error) {
+      return { error: error instanceof FoundryError ? error.code : 'entra-token' }
+    }
+  })
   ipc.handle('foundry:save', (event, input: unknown) =>
     run(event, () => change(() => store.save(input)))
   )

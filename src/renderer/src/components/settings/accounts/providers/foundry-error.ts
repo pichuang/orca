@@ -32,6 +32,10 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'foundry.error.entraTenant',
       'The Azure CLI account is not authorized in this tenant. Sign in to the resource tenant.'
     ),
+    'entra-identity': t(
+      'foundry.error.entraIdentity',
+      'The saved Azure CLI identity selection is unavailable. Reopen Settings and choose an available profile entry.'
+    ),
     'entra-token': t(
       'foundry.error.entraToken',
       'Azure CLI could not provide a token. Check your CLI version, sign-in and network.'

@@ -8,16 +8,18 @@ import {
   type FoundryAuth,
   type FoundryFailure,
   type FoundryDraft,
+  type FoundryIdentitySelection,
   type FoundryState,
   type FoundryTokenScope,
   type FoundryWire
 } from '../../../../../../shared/model-providers/foundry-connection'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import { forgetHostModelCatalogSnapshots } from '@/runtime/native-chat/model-catalogs/host-model-catalog-snapshots'
 import { SettingsSearchScope } from '../../section-layout/settings-section-search-context'
 import { matchesSettingsSearch } from '../../search/settings-search'
 import { foundryError } from './foundry-error'
+import { FoundryEntraFields } from './FoundryEntraFields'
+import { submitFoundryAction } from './foundry-connections-submit'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -33,22 +35,6 @@ import { AccountProvider } from '../account-provider'
 import { ACCOUNTS_SECTION_IDS, getAccountsFoundrySearchEntries } from '../accounts-search'
 
 type Action = 'test' | 'save' | 'remove'
-async function submit(api: FoundryApi, action: Action, draft: FoundryDraft, id: string) {
-  try {
-    if (action === 'test') {
-      return await api.test(draft, id)
-    }
-    const result =
-      action === 'save' ? await api.save(draft) : await api.remove(draft.revision ?? '')
-    if ('state' in result) {
-      forgetHostModelCatalogSnapshots({ kind: 'local' }, ['pi'])
-    }
-    return result
-  } catch {
-    return undefined
-  }
-}
-
 export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const t = useTranslate()
   const [state, setState] = useState<FoundryState>()
@@ -58,6 +44,8 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
   const [auth, setAuth] = useState<FoundryAuth['kind']>('api-key')
   const [apiKey, setKey] = useState('')
   const [scope, setScope] = useState<FoundryTokenScope>(FOUNDRY_TOKEN_SCOPES[0])
+  const [identityKind, setIdentityKind] = useState<FoundryIdentitySelection['kind']>('default')
+  const [identityReference, setIdentityReference] = useState('')
   const [busy, setBusy] = useState<Action | null>(null)
   const [error, setError] = useState<FoundryFailure>()
   const [status, setStatus] = useState('')
@@ -72,6 +60,9 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     const savedAuth = next.connection?.auth
     setAuth(savedAuth?.kind ?? 'api-key')
     setScope(savedAuth?.kind === 'entra' ? savedAuth.scope : FOUNDRY_TOKEN_SCOPES[0])
+    const identity = savedAuth?.kind === 'entra' ? savedAuth.identity : undefined
+    setIdentityKind(identity?.kind ?? 'default')
+    setIdentityReference(identity && identity.kind !== 'default' ? identity.reference : '')
     setKey('')
   }
   useEffect(() => {
@@ -115,6 +106,10 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
     if (!state || !api || busy) {
       return
     }
+    if (auth === 'entra' && identityKind !== 'default' && !identityReference) {
+      setError('entra-identity')
+      return
+    }
     clearFeedback()
     setBusy(action)
     const draft: FoundryDraft = {
@@ -122,14 +117,23 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
       deployment: deployment.trim(),
       wire,
       auth:
-        auth === 'entra' ? { kind: 'entra', scope } : { kind: 'api-key', apiKey: apiKey.trim() },
+        auth === 'entra'
+          ? {
+              kind: 'entra',
+              scope,
+              identity:
+                identityKind === 'default'
+                  ? { kind: 'default' }
+                  : { kind: identityKind, reference: identityReference }
+            }
+          : { kind: 'api-key', apiKey: apiKey.trim() },
       revision: state.revision
     }
     const id = createNonSecureContextUuid()
     if (action === 'test') {
       probe.current = id
     }
-    const result = await submit(api, action, draft, id)
+    const result = await submitFoundryAction(api, action, draft, id)
     if (action === 'test' && probe.current !== id) {
       return
     }
@@ -256,49 +260,19 @@ export function FoundryConnectionsSection({ api }: { api?: FoundryApi }) {
                 </SelectContent>
               </Select>
             </div>
-            {auth === 'entra' ? (
-              <div className="space-y-1">
-                <Label htmlFor="foundry-scope">{t('foundry.scope', 'Token scope')}</Label>
-                <Select
-                  value={scope}
-                  onValueChange={(value) => {
-                    const selected = FOUNDRY_TOKEN_SCOPES.find((option) => option === value)
-                    if (selected) {
-                      setScope(selected)
-                      clearFeedback()
-                    }
-                  }}
-                  disabled={!state || !!busy}
-                >
-                  <SelectTrigger
-                    id="foundry-scope"
-                    size="sm"
-                    className="w-full"
-                    aria-invalid={error === 'entra-scope' || error === 'entra-unauthorized'}
-                    aria-describedby={
-                      error === 'entra-scope' || error === 'entra-unauthorized'
-                        ? 'foundry-entra-help foundry-error'
-                        : 'foundry-entra-help'
-                    }
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={FOUNDRY_TOKEN_SCOPES[0]}>
-                      {t('foundry.scopeCognitive', 'Azure Cognitive Services (default)')}
-                    </SelectItem>
-                    <SelectItem value={FOUNDRY_TOKEN_SCOPES[1]}>
-                      {t('foundry.scopeAi', 'Azure AI')}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <p id="foundry-entra-help" className="text-settings-detail text-muted-foreground">
-                  {t(
-                    'foundry.entraHelp',
-                    'Uses your Azure CLI sign-in on this computer. Run az login before testing or chatting.'
-                  )}
-                </p>
-              </div>
+            {auth === 'entra' && api ? (
+              <FoundryEntraFields
+                api={api}
+                disabled={!state || !!busy}
+                error={error}
+                identityKind={identityKind}
+                identityReference={identityReference}
+                scope={scope}
+                onChange={clearFeedback}
+                onIdentityKindChange={setIdentityKind}
+                onIdentityReferenceChange={setIdentityReference}
+                onScopeChange={setScope}
+              />
             ) : (
               <div className="space-y-1">
                 <Label htmlFor="foundry-key">{t('foundry.key', 'API key')}</Label>

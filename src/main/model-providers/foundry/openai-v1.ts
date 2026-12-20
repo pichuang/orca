@@ -156,7 +156,7 @@ const chatProbe = lazyZodSchema(() =>
 
 export async function testDeployment(store: FoundryStore, input: unknown, signal: AbortSignal) {
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20000)])
-  const draft = await store.prepareTest(input)
+  const draft = await store.prepareTest(input, signal)
   try {
     const responses = draft.target.wire === 'openai-responses'
     const body = await requestFoundry(

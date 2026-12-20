@@ -3,6 +3,7 @@ import type { FoundryApi } from '../../../shared/model-providers/foundry-connect
 
 export const foundryApi: FoundryApi = {
   list: () => ipcRenderer.invoke('foundry:list'),
+  listIdentities: () => ipcRenderer.invoke('foundry:identities'),
   save: (input) => ipcRenderer.invoke('foundry:save', input),
   remove: (revision) => ipcRenderer.invoke('foundry:remove', revision),
   test: (input, id) => ipcRenderer.invoke('foundry:test', input, id),
