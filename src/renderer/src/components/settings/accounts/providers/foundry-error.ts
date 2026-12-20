@@ -103,6 +103,10 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'foundry.error.badRequest',
       'Foundry rejected the request. Check the input and model options.'
     ),
+    'chat-tools-reasoning': t(
+      'foundry.error.chatToolsReasoning',
+      'Foundry does not support function tools with these reasoning settings on Chat Completions. Select OpenAI Responses in Settings and start a new Pi chat.'
+    ),
     'content-filter': t(
       'foundry.error.contentFilter',
       'Foundry blocked the request under its content policy.'

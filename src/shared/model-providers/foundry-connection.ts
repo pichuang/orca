@@ -81,6 +81,7 @@ export type FoundryFailure =
   | 'cancelled'
   | 'network'
   | 'bad-request'
+  | 'chat-tools-reasoning'
   | 'content-filter'
   | 'context-length'
   | 'incomplete'

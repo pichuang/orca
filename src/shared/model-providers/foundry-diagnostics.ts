@@ -63,6 +63,13 @@ export function classifyFoundryResponse(
 
   if (status === 400) {
     if (
+      /^function tools with reasoning_effort are not supported for .+ in \/v1\/chat\/completions\b/i.test(
+        message
+      )
+    ) {
+      return 'chat-tools-reasoning'
+    }
+    if (
       code === 'contextlengthexceeded' ||
       (type === 'invalidrequesterror' && /^prompt is too long\b/i.test(message))
     ) {

@@ -43,6 +43,8 @@ export const FOUNDRY_COPY = {
     'Foundry could not process the request. Check service health and usage before trying again.',
   interrupted: 'The response was interrupted. Check usage before trying again.',
   'bad-request': 'Foundry rejected the request. Check the input and model options.',
+  'chat-tools-reasoning':
+    'Foundry does not support function tools with these reasoning settings on Chat Completions. Select OpenAI Responses in Settings and start a new Pi chat.',
   'content-filter': 'Foundry blocked the request under its content policy.',
   'context-length': 'The request exceeds the context window.',
   incomplete: 'The deployment responded, but did not complete the request.',
