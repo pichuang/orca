@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import type {
+  FoundryDraft,
+  FoundryTokenScope
+} from '../../../shared/model-providers/foundry-connection'
 import {
   getSecretStore,
   hasSecretStore,
@@ -47,8 +51,8 @@ it('keeps the previous sealed revision on failed rotation and rejects credential
     revision: null,
     endpoint: 'https://example.services.ai.azure.com/openai/v1/',
     deployment: 'test-gpt',
-    apiKey: randomUUID()
-  }
+    auth: { kind: 'api-key', apiKey: randomUUID() }
+  } satisfies FoundryDraft
   setSecretStore({ ...fake, mockKeychain: () => true })
   await expect(store.save(draft)).rejects.toThrow()
   setSecretStore({ ...fake, describeSealing: () => ({ kind: 'none', reason: 'basic_text' }) })
@@ -65,8 +69,8 @@ it('keeps the previous sealed revision on failed rotation and rejects credential
   }
   const saved = await store.save(draft)
   const file = await readFile(path, 'utf8')
-  expect(file).not.toContain(draft.apiKey)
-  expect(JSON.stringify(saved)).not.toContain(draft.apiKey)
+  expect(file).not.toContain(draft.auth.apiKey)
+  expect(JSON.stringify(saved)).not.toContain(draft.auth.apiKey)
   expect(saved.connection?.endpoint).toBe('https://example.services.ai.azure.com')
   const update = { ...draft, revision: saved.revision }
   setSecretStore({
@@ -75,18 +79,29 @@ it('keeps the previous sealed revision on failed rotation and rejects credential
       throw new Error('locked')
     }
   })
-  await expect(store.save({ ...update, apiKey: randomUUID() })).rejects.toThrow()
+  await expect(
+    store.save({ ...update, auth: { ...draft.auth, apiKey: randomUUID() } })
+  ).rejects.toThrow()
   expect(await readFile(path, 'utf8')).toBe(file)
   setSecretStore(fake)
   const id = saved.connection!.id
-  expect((await store.resolve(id)).apiKey).toBe(draft.apiKey)
+  const authorize = async () => (await store.resolve(id)).authorize(new AbortController().signal)
+  expect((await authorize()).headers).toEqual({ 'api-key': draft.auth.apiKey })
   await expect(
-    store.prepare({ ...update, endpoint: 'https://another.openai.azure.com', apiKey: '' })
+    store.prepare({
+      ...update,
+      endpoint: 'https://another.openai.azure.com',
+      auth: { ...draft.auth, apiKey: '' }
+    })
   ).rejects.toMatchObject({ code: 'key' })
   await writeFile(path, file.replace('example.services.ai.azure.com', 'another.openai.azure.com'))
-  await expect(store.resolve(id)).rejects.toMatchObject({ code: 'storage' })
+  await expect(authorize()).rejects.toMatchObject({ code: 'storage' })
   await expect(
-    store.save({ ...update, endpoint: 'https://another.openai.azure.com', apiKey: '' })
+    store.save({
+      ...update,
+      endpoint: 'https://another.openai.azure.com',
+      auth: { ...draft.auth, apiKey: '' }
+    })
   ).rejects.toMatchObject({ code: 'storage' })
 })
 
@@ -98,19 +113,91 @@ it('serializes revisions and revokes old deployment IDs even when a name is reus
     revision: null,
     endpoint: 'https://example.openai.azure.com',
     deployment: 'demo',
-    apiKey: randomUUID()
-  }
+    auth: { kind: 'api-key', apiKey: randomUUID() }
+  } satisfies FoundryDraft
   const [first, second] = await Promise.allSettled([store.save(draft), store.save(draft)])
   expect(first.status).toBe('fulfilled')
   expect(second.status).toBe('rejected')
   const saved = await store.list()
   setSecretStore(keychain())
   expect(await store.available()).toBeNull()
-  const replacement = await store.save({ ...draft, apiKey: randomUUID(), revision: saved.revision })
+  const replacement = await store.save({
+    ...draft,
+    auth: { ...draft.auth, apiKey: randomUUID() },
+    revision: saved.revision
+  })
   expect(await store.available()).toEqual(saved.connection)
   setSecretStore(keychain())
   const empty = await store.remove(replacement.revision)
   const next = await store.save({ ...draft, revision: empty.revision })
   expect(saved.connection?.id).not.toBe(next.connection?.id)
   await expect(store.resolve(saved.connection!.id)).rejects.toMatchObject({ code: 'removed' })
+})
+
+it('keeps Entra tokens out of settings and refreshes a shared token before expiry or after a scope change', async () => {
+  await using directory = await mkdtempDisposable(join(tmpdir(), 'orca-foundry-'))
+  const path = join(directory.path, 'connection.json')
+  const scopes: FoundryTokenScope[] = []
+  const store = new FoundryStore(path, async (scope) => {
+    scopes.push(scope)
+    return { token: `memory-only-${scopes.length}`, expiresAt: Date.now() + 90000 }
+  })
+  _resetSecretStoreForTests()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    const draft = {
+      revision: null,
+      endpoint: 'https://example.openai.azure.com',
+      deployment: 'demo',
+      auth: { kind: 'entra', scope: 'https://cognitiveservices.azure.com/.default' }
+    } satisfies FoundryDraft
+    const saved = await store.save(draft)
+    expect(await store.available()).toEqual(saved.connection)
+    expect(scopes).toEqual([])
+    const initialFile = await readFile(path, 'utf8')
+    const id = saved.connection!.id
+    const signal = new AbortController().signal
+    const target = await store.resolve(id)
+    const expectedHeaders = { authorization: 'Bearer memory-only-1' }
+    expect(
+      (await Promise.all([target.authorize(signal), target.authorize(signal)])).map(
+        ({ headers }) => headers
+      )
+    ).toEqual([expectedHeaders, expectedHeaders])
+    expect(await readFile(path, 'utf8')).toBe(initialFile)
+    expect(JSON.stringify(await store.list())).not.toContain('memory-only-')
+    vi.setSystemTime(Date.now() + 31000)
+    const refreshed = await target.authorize(signal)
+    expect(refreshed.headers).toEqual({
+      authorization: 'Bearer memory-only-2'
+    })
+    if ('onUnauthorized' in refreshed) {
+      refreshed.onUnauthorized?.()
+    }
+    expect((await target.authorize(signal)).headers).toEqual({
+      authorization: 'Bearer memory-only-3'
+    })
+    const updated = await store.save({
+      ...draft,
+      revision: saved.revision,
+      auth: { kind: 'entra', scope: 'https://ai.azure.com/.default' }
+    })
+    await expect(target.authorize(signal)).rejects.toMatchObject({ code: 'conflict' })
+    const current = await store.resolve(id)
+    expect((await current.authorize(signal)).headers).toEqual({
+      authorization: 'Bearer memory-only-4'
+    })
+    expect(scopes).toEqual([
+      'https://cognitiveservices.azure.com/.default',
+      'https://cognitiveservices.azure.com/.default',
+      'https://cognitiveservices.azure.com/.default',
+      'https://ai.azure.com/.default'
+    ])
+    expect(await readFile(path, 'utf8')).not.toContain('memory-only-')
+    await store.remove(updated.revision)
+    await expect(current.authorize(signal)).rejects.toMatchObject({ code: 'conflict' })
+  } finally {
+    store.clearTokens()
+    vi.useRealTimers()
+  }
 })

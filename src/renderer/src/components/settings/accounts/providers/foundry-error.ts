@@ -17,6 +17,38 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'The connection changed. Reopen Settings to check the deployment.'
     ),
     unauthorized: t('foundry.error.unauthorized', 'Check the API key for this resource.'),
+    'entra-cli': t(
+      'foundry.error.entraCli',
+      'Install Azure CLI on this computer and make az available on PATH.'
+    ),
+    'entra-login': t(
+      'foundry.error.entraLogin',
+      'Run az login on this computer with an account in the resource tenant.'
+    ),
+    'entra-tenant': t(
+      'foundry.error.entraTenant',
+      'The Azure CLI account is not authorized in this tenant. Sign in to the resource tenant.'
+    ),
+    'entra-token': t(
+      'foundry.error.entraToken',
+      'Azure CLI could not provide a token. Check your CLI version, sign-in and network.'
+    ),
+    'entra-scope': t(
+      'foundry.error.entraScope',
+      'Check that the token scope is supported by this resource and tenant.'
+    ),
+    'entra-unauthorized': t(
+      'foundry.error.entraUnauthorized',
+      'Check your Azure CLI account, resource tenant and token scope.'
+    ),
+    'entra-role': t(
+      'foundry.error.entraRole',
+      'Check the Cognitive Services OpenAI User role on this resource and any network restrictions.'
+    ),
+    'network-acl': t(
+      'foundry.error.networkAcl',
+      'The resource denies network access. Connect from an allowed network or private endpoint.'
+    ),
     forbidden: t(
       'foundry.error.forbidden',
       'Check API key access and network restrictions on the resource.'
@@ -46,6 +78,15 @@ export function foundryError(error: FoundryFailure, t: Translate) {
       'foundry.error.interrupted',
       'The response was interrupted. Check usage before trying again.'
     ),
+    'bad-request': t(
+      'foundry.error.badRequest',
+      'Foundry rejected the request. Check the input and model options.'
+    ),
+    'content-filter': t(
+      'foundry.error.contentFilter',
+      'Foundry blocked the request under its content policy.'
+    ),
+    'context-length': t('foundry.error.contextLength', 'The request exceeds the context window.'),
     response: t(
       'foundry.error.response',
       'Unexpected response. Check GPT Responses support for this deployment.'
